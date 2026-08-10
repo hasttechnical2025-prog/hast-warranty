@@ -142,3 +142,59 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
+
+// Cập nhật trạng thái HÀNG LOẠT (ví dụ: chuyển 30 phiếu sang 'da_in')
+export async function PUT(request: NextRequest) {
+  try {
+    const session = await requireRole("manager", "admin");
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const body = await request.json();
+    const { ids, trang_thai } = body;
+
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return NextResponse.json({ error: "Không có phiếu nào được chọn" }, { status: 400 });
+    }
+    if (!['cho_in', 'da_in', 'huy'].includes(trang_thai)) {
+      return NextResponse.json({ error: "Trạng thái không hợp lệ" }, { status: 400 });
+    }
+
+    // Lấy thông tin sơ lược (số phiếu Min -> Max) để thông báo
+    const { data: ticketsToUpdate } = await supabaseAdmin
+      .from("pbh_phieu_bao_hanh")
+      .select("so_phieu")
+      .in("id", ids)
+      .order("so_phieu", { ascending: true });
+
+    const { error: updateErr } = await supabaseAdmin
+      .from("pbh_phieu_bao_hanh")
+      .update({ trang_thai })
+      .in("id", ids);
+
+    if (updateErr) {
+      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    }
+
+    // Nếu chuyển sang 'da_in', báo Telegram 1 tin duy nhất
+    if (trang_thai === "da_in" && ticketsToUpdate && ticketsToUpdate.length > 0) {
+      const minSo = ticketsToUpdate[0].so_phieu;
+      const maxSo = ticketsToUpdate[ticketsToUpdate.length - 1].so_phieu;
+
+      let rangeText = `#${minSo}`;
+      if (minSo !== maxSo) rangeText = `từ #${minSo} đến #${maxSo}`;
+
+      const tgMessage = `✅ <b>ĐÃ IN XONG HÀNG LOẠT</b>\n` +
+        `-----------------------------------------\n` +
+        `• <b>Số lượng:</b> ${ticketsToUpdate.length} phiếu\n` +
+        `• <b>Dải số:</b> ${rangeText}\n` +
+        `• <b>Người in:</b> ${session.full_name}\n\n` +
+        `<i>Các phiếu trên đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
+
+      await sendTelegramMessage(tgMessage);
+    }
+
+    return NextResponse.json({ success: true, count: ids.length, trang_thai });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 500 });
+  }
+}

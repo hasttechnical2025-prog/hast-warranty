@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const status = searchParams.get('status'); // 'cho_in' | 'da_in' | 'huy'
     const query = searchParams.get('q'); // Search by serial or customer name
+    const startSoPhieu = searchParams.get('start_so_phieu');
+    const endSoPhieu = searchParams.get('end_so_phieu');
 
     let dbQuery = supabaseAdmin
       .from('pbh_phieu_bao_hanh')
@@ -31,6 +33,10 @@ export async function GET(request: NextRequest) {
 
     if (status) {
       dbQuery = dbQuery.eq('trang_thai', status);
+    }
+
+    if (startSoPhieu && endSoPhieu) {
+      dbQuery = dbQuery.gte('so_phieu', Number(startSoPhieu)).lte('so_phieu', Number(endSoPhieu));
     }
 
     if (query) {

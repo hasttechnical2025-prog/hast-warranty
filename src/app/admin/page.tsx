@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet } from "lucide-react";
 import { EditTicketModal } from "@/components/EditTicketModal";
 import { ImportTicketsModal } from "@/components/ImportTicketsModal";
@@ -26,6 +27,7 @@ interface Ticket {
 }
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<string>("cho_duyet");
@@ -37,6 +39,58 @@ export default function AdminDashboardPage() {
   const [counts, setCounts] = useState<{ cho_duyet: number; cho_in: number; da_in: number; total: number }>({
     cho_duyet: 0, cho_in: 0, da_in: 0, total: 0,
   });
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [rangeStart, setRangeStart] = useState("");
+  const [rangeEnd, setRangeEnd] = useState("");
+
+  const handlePrintRange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rangeStart || !rangeEnd) return;
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/tickets?start_so_phieu=${rangeStart}&end_so_phieu=${rangeEnd}`);
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        const ids = data.map((d: any) => d.id).join(",");
+        router.push(`/admin/in-lo?ids=${ids}`);
+      } else {
+        alert("Không tìm thấy phiếu nào trong khoảng này.");
+        setLoading(false);
+      }
+    } catch {
+      alert("Lỗi truy vấn dữ liệu.");
+      setLoading(false);
+    }
+  };
+
+  const handlePrintSelected = () => {
+    if (selectedIds.length > 0) {
+      router.push(`/admin/in-lo?ids=${selectedIds.join(",")}`);
+    }
+  };
+
+  const handleMarkSelectedPrinted = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Đánh dấu ${selectedIds.length} phiếu đã in?`)) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/tickets/bulk", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedIds, trang_thai: "da_in" }),
+      });
+      if (res.ok) {
+        setSelectedIds([]);
+        fetchTickets();
+      } else {
+        alert("Cập nhật thất bại.");
+        setLoading(false);
+      }
+    } catch {
+      alert("Không kết nối được server.");
+      setLoading(false);
+    }
+  };
 
   const fetchCounts = () => {
     fetch("/api/tickets/counts").then((r) => r.json()).then((d) => { if (d && !d.error) setCounts(d); }).catch(() => {});
@@ -67,6 +121,7 @@ export default function AdminDashboardPage() {
 
   // Tìm TRỰC TIẾP khi gõ (debounce) — không cần nhấn Enter (dự án chặn Enter submit).
   useEffect(() => {
+    setSelectedIds([]); // Clear selection when filter or search changes
     const t = setTimeout(fetchTickets, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,6 +154,23 @@ export default function AdminDashboardPage() {
   };
 
   const isAdmin = role === "admin";
+
+  const allVisibleIds = tickets.map((t) => t.id);
+  const isAllSelected = allVisibleIds.length > 0 && selectedIds.length === allVisibleIds.length;
+
+  const toggleSelectAll = () => {
+    if (isAllSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(allVisibleIds);
+    }
+  };
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 w-full flex-1 flex flex-col">
@@ -144,32 +216,96 @@ export default function AdminDashboardPage() {
         })}
       </div>
 
+      {/* Bulk Action Bar */}
+      {selectedIds.length > 0 && (
+        <div className="mb-4 p-3 bg-brand-50 border border-brand-200 rounded-xl flex items-center justify-between shadow-sm">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-brand-800">
+              Đang chọn: <b>{selectedIds.length} phiếu</b>
+            </span>
+            <button
+              onClick={() => setSelectedIds([])}
+              className="text-xs text-brand-600 hover:text-brand-800 underline font-medium"
+            >
+              Bỏ chọn tất cả
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handlePrintSelected}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
+            >
+              <Printer className="h-4 w-4" />
+              In hàng loạt ({selectedIds.length})
+            </button>
+            <button
+              onClick={handleMarkSelectedPrinted}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
+            >
+              <CheckCircle className="h-4 w-4" />
+              Duyệt đã in ({selectedIds.length})
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex-1 flex flex-col">
-        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-          <div className="relative w-full max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm số phiếu, tên khách, serial..."
-              className="w-full pl-9 pr-8 py-2 border border-slate-300 rounded-md bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-            {search && (
+        <div className="p-4 border-b border-slate-100 flex flex-wrap justify-between items-center bg-slate-50 gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-[300px]">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Tìm số phiếu, tên khách, serial..."
+                className="w-full pl-9 pr-8 py-2 border border-slate-300 rounded-md bg-white text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  title="Xoá tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                >
+                  <XCircle className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {/* In theo khoảng */}
+            <form onSubmit={handlePrintRange} className="flex items-center gap-2 bg-slate-100 p-1 rounded-lg border border-slate-200">
+              <span className="text-xs font-semibold text-slate-500 px-1 hidden md:inline">Khoảng số phiếu:</span>
+              <input
+                type="number"
+                placeholder="Từ số"
+                value={rangeStart}
+                onChange={(e) => setRangeStart(e.target.value)}
+                className="w-16 sm:w-20 px-2 py-1 text-xs border border-slate-300 rounded bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                required
+              />
+              <span className="text-slate-400 text-xs">→</span>
+              <input
+                type="number"
+                placeholder="Đến số"
+                value={rangeEnd}
+                onChange={(e) => setRangeEnd(e.target.value)}
+                className="w-16 sm:w-20 px-2 py-1 text-xs border border-slate-300 rounded bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                required
+              />
               <button
-                onClick={() => setSearch("")}
-                title="Xoá tìm kiếm"
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                type="submit"
+                className="px-2.5 py-1 bg-brand-600 hover:bg-brand-700 text-white rounded text-xs font-bold transition flex items-center gap-1 shadow-sm cursor-pointer"
               >
-                <XCircle className="h-4 w-4" />
+                <Printer className="h-3.5 w-3.5" />
+                In lô
               </button>
-            )}
+            </form>
           </div>
 
           {isAdmin && (
             <button
               onClick={() => setShowImport(true)}
-              className="ml-3 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
               Nhập dữ liệu cũ
@@ -181,7 +317,15 @@ export default function AdminDashboardPage() {
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200">
               <tr>
-                <th className="px-6 py-3">Số phiếu</th>
+                <th className="px-4 py-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={isAllSelected}
+                    onChange={toggleSelectAll}
+                    className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                  />
+                </th>
+                <th className="px-2 py-3">Số phiếu</th>
                 <th className="px-6 py-3">Ngày bán</th>
                 <th className="px-6 py-3 min-w-[220px] w-[32%]">Khách hàng</th>
                 <th className="px-6 py-3">Người ĐK</th>
@@ -192,13 +336,21 @@ export default function AdminDashboardPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {loading ? (
-                <tr><td colSpan={7} className="px-6 py-12 text-center text-slate-500">Đang tải dữ liệu...</td></tr>
+                <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-500">Đang tải dữ liệu...</td></tr>
               ) : tickets.length === 0 ? (
-                <tr><td colSpan={7} className="px-6 py-12 text-center text-slate-500">{search.trim() ? `Không tìm thấy phiếu khớp "${search.trim()}".` : "Không có phiếu nào ở mục này."}</td></tr>
+                <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-500">{search.trim() ? `Không tìm thấy phiếu khớp "${search.trim()}".` : "Không có phiếu nào ở mục này."}</td></tr>
               ) : (
                 tickets.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-50 transition">
-                    <td className="px-6 py-4 font-semibold text-slate-900">#{t.so_phieu}</td>
+                    <td className="px-4 py-4 w-10">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(t.id)}
+                        onChange={() => toggleSelect(t.id)}
+                        className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                    </td>
+                    <td className="px-2 py-4 font-semibold text-slate-900">#{t.so_phieu}</td>
                     <td className="px-6 py-4">{formatDate(t.ngay_mua)}</td>
                     <td className="px-6 py-4 min-w-[220px] whitespace-normal break-words font-medium text-slate-800" title={t.ten_khach_hang}>{t.ten_khach_hang}</td>
                     <td className="px-6 py-4 text-slate-500">{t.nguoi_dang_ky || "-"}</td>

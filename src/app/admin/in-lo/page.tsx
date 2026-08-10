@@ -46,20 +46,27 @@ export default function InLoPage() {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   async function markAllPrinted() {
+    const unprintedIds = tickets.filter((t) => t.trang_thai !== "da_in").map((t) => t.id);
+    if (unprintedIds.length === 0) {
+      alert("Tất cả phiếu đã ở trạng thái đã in.");
+      return;
+    }
+
     setMarking(true);
     try {
-      await Promise.all(
-        tickets
-          .filter((t) => t.trang_thai !== "da_in")
-          .map((t) =>
-            fetch(`/api/tickets/${t.id}`, {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ trang_thai: "da_in" }),
-            })
-          )
-      );
-      setTickets((prev) => prev.map((t) => ({ ...t, trang_thai: "da_in" })));
+      const res = await fetch("/api/tickets/bulk", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: unprintedIds, trang_thai: "da_in" }),
+      });
+      if (res.ok) {
+        setTickets((prev) => prev.map((t) => ({ ...t, trang_thai: "da_in" })));
+      } else {
+        const err = await res.json();
+        alert(err.error || "Gặp lỗi khi cập nhật.");
+      }
+    } catch {
+      alert("Không kết nối được server.");
     } finally {
       setMarking(false);
     }
