@@ -38,12 +38,18 @@ const ADMIN_ONLY = ['/admin/models', '/admin/can-phoi', '/admin/cai-dat', '/admi
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Trang đăng nhập luôn mở
-  if (pathname.startsWith('/admin/login')) return NextResponse.next();
-
   const token = request.cookies.get('pbh_session')?.value;
   const secret = process.env.SESSION_SECRET;
   const session = token && secret ? await verifyToken(token, secret) : null;
+
+  // Trang đăng nhập: nếu ĐÃ đăng nhập thì đá về đúng nơi theo vai trò
+  // (tránh cảnh "Header báo đã đăng nhập" mà thân trang lại hiện form đăng nhập).
+  if (pathname.startsWith('/admin/login')) {
+    if (session) {
+      return NextResponse.redirect(new URL(session.role === 'guest' ? '/' : '/admin', request.url));
+    }
+    return NextResponse.next();
+  }
 
   const loginUrl = new URL('/admin/login', request.url);
 

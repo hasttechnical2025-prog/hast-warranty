@@ -47,7 +47,8 @@ export function Header() {
     }`;
 
   // Ẩn hoàn toàn Header tại trang tra cứu của khách hàng (đặc biệt cần thiết khi trang bị lỗi 404 để khách hàng thấy trắng hoàn toàn)
-  if (pathname?.startsWith("/lookup")) {
+  // và tại trang đăng nhập (màn hình auth độc lập, không hiện thanh "đã đăng nhập/đăng xuất").
+  if (pathname?.startsWith("/lookup") || pathname?.startsWith("/admin/login")) {
     return null;
   }
 
