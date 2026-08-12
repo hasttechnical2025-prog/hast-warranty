@@ -345,12 +345,12 @@ export default function AdminDashboardPage() {
                   />
                 </th>
                 <th className="px-2 py-3">Số phiếu</th>
-                <th className="px-6 py-3">Ngày bán</th>
-                <th className="px-6 py-3 min-w-[220px] w-[32%]">Khách hàng</th>
-                <th className="px-6 py-3">Người ĐK</th>
-                <th className="px-6 py-3">Model</th>
-                <th className="px-6 py-3">Serial</th>
-                <th className="px-6 py-3 text-right">Thao tác</th>
+                <th className="px-4 py-3">Ngày bán</th>
+                <th className="px-4 py-3 min-w-[200px]">Khách hàng</th>
+                <th className="px-4 py-3">Người ĐK</th>
+                <th className="px-4 py-3 max-w-[120px]">Model</th>
+                <th className="px-4 py-3">Serial</th>
+                <th className="sticky right-0 z-10 bg-slate-50 px-4 py-3 text-right shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -360,7 +360,7 @@ export default function AdminDashboardPage() {
                 <tr><td colSpan={8} className="px-6 py-12 text-center text-slate-500">{search.trim() ? `Không tìm thấy phiếu khớp "${search.trim()}".` : "Không có phiếu nào ở mục này."}</td></tr>
               ) : (
                 tickets.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50 transition">
+                  <tr key={t.id} className="group hover:bg-slate-50 transition">
                     <td className="px-4 py-4 w-10">
                       <input
                         type="checkbox"
@@ -372,12 +372,12 @@ export default function AdminDashboardPage() {
                     <td className="px-2 py-4 font-semibold text-slate-900">
                       {t.so_phieu != null ? `#${t.so_phieu}` : <span className="text-amber-500 font-medium">(chờ duyệt)</span>}
                     </td>
-                    <td className="px-6 py-4">{formatDate(t.ngay_mua)}</td>
-                    <td className="px-6 py-4 min-w-[220px] whitespace-normal break-words font-medium text-slate-800" title={t.ten_khach_hang}>{t.ten_khach_hang}</td>
-                    <td className="px-6 py-4 text-slate-500">{t.nguoi_dang_ky || "-"}</td>
-                    <td className="px-6 py-4 font-medium">{t.model_name}</td>
-                    <td className="px-6 py-4">{t.serial || "-"}</td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4">{formatDate(t.ngay_mua)}</td>
+                    <td className="px-4 py-4 min-w-[200px] whitespace-normal break-words font-medium text-slate-800" title={t.ten_khach_hang}>{t.ten_khach_hang}</td>
+                    <td className="px-4 py-4 text-slate-500">{t.nguoi_dang_ky || "-"}</td>
+                    <td className="px-4 py-4 max-w-[120px] whitespace-normal break-words font-medium" title={t.model_name}>{t.model_name}</td>
+                    <td className="px-4 py-4">{t.serial || "-"}</td>
+                    <td className="sticky right-0 z-10 bg-white px-4 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] transition group-hover:bg-slate-50">
                       <div className="flex items-center justify-end gap-1.5">
                         {isAdmin && (
                           <button
