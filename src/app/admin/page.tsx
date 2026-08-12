@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet } from "lucide-react";
+import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet, Ban, Trash2 } from "lucide-react";
 import { EditTicketModal } from "@/components/EditTicketModal";
 import { ImportTicketsModal } from "@/components/ImportTicketsModal";
 
@@ -16,7 +16,7 @@ const STAT_CARDS = [
 
 interface Ticket {
   id: number;
-  so_phieu: number;
+  so_phieu: number | null;
   ngay_mua: string;
   ten_khach_hang: string;
   model_name: string;
@@ -139,6 +139,25 @@ export default function AdminDashboardPage() {
         const d = await res.json();
         alert(d.error || "Cập nhật thất bại.");
       } else {
+        fetchTickets();
+      }
+    } catch {
+      alert("Không kết nối được server.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  // Xoá HẲN 1 phiếu (chỉ admin) — không khôi phục được.
+  const deleteTicket = async (id: number) => {
+    setBusyId(id);
+    try {
+      const res = await fetch(`/api/tickets/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const d = await res.json();
+        alert(d.error || "Xoá thất bại.");
+      } else {
+        setSelectedIds((prev) => prev.filter((x) => x !== id));
         fetchTickets();
       }
     } catch {
@@ -350,7 +369,9 @@ export default function AdminDashboardPage() {
                         className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                       />
                     </td>
-                    <td className="px-2 py-4 font-semibold text-slate-900">#{t.so_phieu}</td>
+                    <td className="px-2 py-4 font-semibold text-slate-900">
+                      {t.so_phieu != null ? `#${t.so_phieu}` : <span className="text-amber-500 font-medium">(chờ duyệt)</span>}
+                    </td>
                     <td className="px-6 py-4">{formatDate(t.ngay_mua)}</td>
                     <td className="px-6 py-4 min-w-[220px] whitespace-normal break-words font-medium text-slate-800" title={t.ten_khach_hang}>{t.ten_khach_hang}</td>
                     <td className="px-6 py-4 text-slate-500">{t.nguoi_dang_ky || "-"}</td>
@@ -373,14 +394,15 @@ export default function AdminDashboardPage() {
                             <button
                               onClick={() => changeStatus(t.id, "cho_in")}
                               disabled={busyId === t.id}
-                              title="Duyệt"
+                              title="Duyệt (cấp số phiếu)"
                               className="rounded-lg p-2 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50"
                             >
                               <CheckCheck className="h-4 w-4" />
                             </button>
                             <button
                               onClick={() => {
-                                if (window.confirm(`Từ chối phiếu #${t.so_phieu}?`)) changeStatus(t.id, "huy");
+                                if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
+                                  changeStatus(t.id, "huy");
                               }}
                               disabled={busyId === t.id}
                               title="Từ chối"
@@ -390,17 +412,46 @@ export default function AdminDashboardPage() {
                             </button>
                           </>
                         ) : (
-                          <Link
-                            href={`/admin/print/${t.id}`}
-                            title={t.trang_thai === "cho_in" ? "In phôi" : "In lại"}
-                            className={`rounded-lg p-2 transition ${
-                              t.trang_thai === "cho_in"
-                                ? "bg-brand-100 text-brand-700 hover:bg-brand-200"
-                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                            }`}
+                          <>
+                            <Link
+                              href={`/admin/print/${t.id}`}
+                              title={t.trang_thai === "cho_in" ? "In phôi" : "In lại"}
+                              className={`rounded-lg p-2 transition ${
+                                t.trang_thai === "cho_in"
+                                  ? "bg-brand-100 text-brand-700 hover:bg-brand-200"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              <Printer className="h-4 w-4" />
+                            </Link>
+                            {t.trang_thai === "cho_in" && (
+                              <button
+                                onClick={() => {
+                                  if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
+                                    changeStatus(t.id, "huy");
+                                }}
+                                disabled={busyId === t.id}
+                                title="Hủy phiếu (chuyển sang Đã hủy)"
+                                className="rounded-lg p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 transition disabled:opacity-50"
+                              >
+                                <Ban className="h-4 w-4" />
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {isAdmin && (
+                          <button
+                            onClick={() => {
+                              if (window.confirm(`XÓA HẲN phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"} khỏi hệ thống? Thao tác KHÔNG khôi phục được.`))
+                                deleteTicket(t.id);
+                            }}
+                            disabled={busyId === t.id}
+                            title="Xóa hẳn (không khôi phục)"
+                            className="rounded-lg p-2 bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
                           >
-                            <Printer className="h-4 w-4" />
-                          </Link>
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         )}
                       </div>
                     </td>

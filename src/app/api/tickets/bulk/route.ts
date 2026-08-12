@@ -124,6 +124,16 @@ export async function POST(request: NextRequest) {
     }
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+    // 3b) Cấp SỐ PHIẾU cho lô: chỉ khi vào thẳng 'cho_in' (manager/admin). Guest 'cho_duyet'
+    // -> để trống, cấp khi duyệt. Cấp theo thứ tự id để số liên tiếp theo thứ tự tạo.
+    if (trang_thai === "cho_in" && created && created.length > 0) {
+      try {
+        await supabaseAdmin.rpc("pbh_assign_so_phieu_missing", { p_ids: created.map((c) => c.id) });
+      } catch {
+        /* RPC chưa có (migration 008 chưa chạy) -> default nextval đã gán sẵn số */
+      }
+    }
+
     // 4) Telegram tóm tắt
     const n = created?.length || 0;
     const choDuyet = trang_thai === "cho_duyet";

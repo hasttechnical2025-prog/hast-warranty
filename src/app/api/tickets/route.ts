@@ -245,6 +245,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: ticketErr?.message || "Không tạo được phiếu" }, { status: 500 });
     }
 
+    // Cấp SỐ PHIẾU: chỉ khi phiếu vào thẳng 'cho_in' (manager/admin tạo). Guest -> 'cho_duyet'
+    // để TRỐNG, số sẽ cấp khi được duyệt (tránh chiếm số nếu bị từ chối).
+    // DB đã chạy migration 008: so_phieu = null -> gọi RPC cấp số. DB CHƯA migrate: default
+    // nextval đã gán sẵn số, so_phieu != null -> bỏ qua RPC (giữ nguyên hành vi cũ).
+    let soPhieu: number | null = newTicket.so_phieu ?? null;
+    if (soPhieu == null && ticketData.trang_thai === "cho_in") {
+      try {
+        const { data: assigned } = await supabaseAdmin.rpc("pbh_assign_so_phieu", { p_id: newTicket.id });
+        if (assigned != null) soPhieu = Number(assigned);
+      } catch {
+        /* RPC chưa có (migration 008 chưa chạy) -> để trống, không chặn tạo phiếu */
+      }
+    }
+
     // Ghi danh sách serial (nhiều máy) vào bảng con
     if (isMulti) {
       try {
@@ -260,7 +274,7 @@ export async function POST(request: NextRequest) {
     const choDuyet = ticketData.trang_thai === 'cho_duyet';
     const tgMessage = `${choDuyet ? '🕵️ <b>YÊU CẦU CẤP PHIẾU — CHỜ DUYỆT</b>' : '📝 <b>PHIẾU BẢO HÀNH MỚI (chờ in)</b>'}\n` +
       `-----------------------------------------\n` +
-      `• <b>Số phiếu:</b> #${newTicket.so_phieu}\n` +
+      `• <b>Số phiếu:</b> ${soPhieu != null ? `#${soPhieu}` : '(cấp khi duyệt)'}\n` +
       `• <b>Người đăng ký:</b> ${String(nguoi_dang_ky).trim()}\n` +
       `• <b>Khách hàng:</b> ${ten_khach_hang.trim()}\n` +
       `• <b>Địa chỉ:</b> ${dia_chi.trim()}\n` +
@@ -274,7 +288,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       id: newTicket.id,
-      so_phieu: newTicket.so_phieu,
+      so_phieu: soPhieu,
+      trang_thai: ticketData.trang_thai,
       ma_tra_cuu: lookupCode
     });
   } catch (err: any) {

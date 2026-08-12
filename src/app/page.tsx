@@ -70,7 +70,7 @@ export default function RegisterWarrantyPage() {
   const [showCustSuggestions, setShowCustSuggestions] = useState<boolean>(false);
   const [loadingModels, setLoadingModels] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [successTicket, setSuccessTicket] = useState<{ id: number; so_phieu: number } | null>(null);
+  const [successTicket, setSuccessTicket] = useState<{ id: number; so_phieu: number | null; trang_thai?: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
@@ -310,6 +310,7 @@ export default function RegisterWarrantyPage() {
       setSuccessTicket({
         id: data.id,
         so_phieu: data.so_phieu,
+        trang_thai: data.trang_thai,
       });
     } catch (err: any) {
       setErrorMsg(err.message || "Không thể kết nối đến máy chủ.");
@@ -346,16 +347,34 @@ export default function RegisterWarrantyPage() {
           </div>
           <h2 className="mt-6 text-2xl font-bold text-slate-800">Đăng ký thành công!</h2>
           <p className="mt-2 text-sm text-slate-500">
-            Yêu cầu cấp phiếu đã được lưu lên hệ thống và gửi thông báo in.
+            {successTicket.so_phieu != null
+              ? "Yêu cầu cấp phiếu đã được lưu lên hệ thống và gửi thông báo in."
+              : "Yêu cầu đã được gửi và đang chờ duyệt. Số phiếu sẽ được cấp khi quản lý duyệt."}
           </p>
 
           <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 px-6 py-5">
-            <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
-              Số phiếu bảo hành
-            </div>
-            <div className="mt-1 text-4xl font-extrabold text-emerald-600">
-              #{successTicket.so_phieu}
-            </div>
+            {successTicket.so_phieu != null ? (
+              <>
+                <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  Số phiếu bảo hành
+                </div>
+                <div className="mt-1 text-4xl font-extrabold text-emerald-600">
+                  #{successTicket.so_phieu}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  Trạng thái
+                </div>
+                <div className="mt-1 text-2xl font-extrabold text-amber-600">
+                  Chờ duyệt
+                </div>
+                <div className="mt-1 text-xs text-slate-400">
+                  Số phiếu cấp sau khi được duyệt
+                </div>
+              </>
+            )}
           </div>
 
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">

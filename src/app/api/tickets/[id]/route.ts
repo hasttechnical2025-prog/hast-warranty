@@ -111,6 +111,18 @@ export async function PUT(
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
 
+    // Khi DUYỆT (chuyển 'cho_duyet' -> 'cho_in') mà phiếu chưa có số -> CẤP SỐ PHIẾU tại đây.
+    // (Trước migration 008 phiếu đã có số sẵn -> ticket.so_phieu != null -> bỏ qua.)
+    let soPhieuMoi: number | null = ticket.so_phieu ?? null;
+    if (trang_thai === 'cho_in' && soPhieuMoi == null) {
+      try {
+        const { data: assigned } = await supabaseAdmin.rpc('pbh_assign_so_phieu', { p_id: Number(id) });
+        if (assigned != null) soPhieuMoi = Number(assigned);
+      } catch {
+        /* RPC chưa có (migration 008 chưa chạy) -> để trống, không chặn duyệt */
+      }
+    }
+
     // Notify if status changed to da_in
     if (trang_thai === 'da_in') {
        const tgMessage = `✅ <b>ĐÃ IN PHIẾU BẢO HÀNH</b>\n` +
@@ -123,7 +135,7 @@ export async function PUT(
        await sendTelegramMessage(tgMessage);
     }
 
-    return NextResponse.json({ success: true, trang_thai });
+    return NextResponse.json({ success: true, trang_thai, so_phieu: soPhieuMoi });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
