@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/Header";
 import NoKeyShortcuts from "@/components/NoKeyShortcuts";
@@ -19,6 +19,18 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Hệ thống Quản lý & In phiếu Bảo hành - HSTC",
   description: "Đăng ký, quản lý và in phiếu bảo hành khớp phôi A5 ngang",
+  // iOS: cho phép mở FULL-SCREEN (không thanh Safari) khi thêm vào màn hình chính.
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "BH HSTC",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1e3a6a",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({
