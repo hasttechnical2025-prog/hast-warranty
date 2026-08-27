@@ -384,12 +384,16 @@ export default function RegisterWarrantyPage() {
             >
               Đăng ký phiếu mới
             </button>
-            <a
-              href="/admin"
-              className="flex-1 rounded-xl bg-slate-100 px-6 py-3 text-center font-semibold text-slate-700 transition hover:bg-slate-200"
-            >
-              Vào danh sách duyệt in
-            </a>
+            {/* Chỉ manager/admin (phiếu vào thẳng 'cho_in') mới vào được danh sách duyệt in.
+                Guest (phiếu 'cho_duyet') không có quyền vào /admin -> ẩn nút cho khỏi vô nghĩa. */}
+            {successTicket.trang_thai !== "cho_duyet" && (
+              <a
+                href="/admin"
+                className="flex-1 rounded-xl bg-slate-100 px-6 py-3 text-center font-semibold text-slate-700 transition hover:bg-slate-200"
+              >
+                Vào danh sách duyệt in
+              </a>
+            )}
           </div>
         </div>
       </div>
