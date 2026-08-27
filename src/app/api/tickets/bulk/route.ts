@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { removeVietnameseTones } from "@/lib/tiengViet";
-import { sendTelegramMessage } from "@/lib/telegram";
+import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 import { requireRole } from "@/lib/session";
 
 function genCode(): string {
@@ -140,8 +140,8 @@ export async function POST(request: NextRequest) {
     await sendTelegramMessage(
       `${choDuyet ? "🕵️ <b>LÔ YÊU CẦU CẤP PHIẾU — CHỜ DUYỆT</b>" : "📝 <b>LÔ PHIẾU BẢO HÀNH MỚI (chờ in)</b>"}\n` +
         `-----------------------------------------\n` +
-        `• <b>Khách hàng:</b> ${ten_khach_hang}\n` +
-        `• <b>Người đăng ký:</b> ${session.full_name}\n` +
+        `• <b>Khách hàng:</b> ${tgEscape(ten_khach_hang)}\n` +
+        `• <b>Người đăng ký:</b> ${tgEscape(session.full_name)}\n` +
         `• <b>Số lượng:</b> ${n} phiếu${skipped.length ? ` (bỏ qua ${skipped.length} máy model lạ)` : ""}\n\n` +
         `${choDuyet ? "⏳ <i>Cần duyệt trước khi in.</i>" : "🔗 <i>Vào Duyệt &amp; In để in hàng loạt.</i>"}`
     );
@@ -197,7 +197,7 @@ export async function PUT(request: NextRequest) {
         `-----------------------------------------\n` +
         `• <b>Số lượng:</b> ${ticketsToUpdate.length} phiếu\n` +
         `• <b>Dải số:</b> ${rangeText}\n` +
-        `• <b>Người in:</b> ${session.full_name}\n\n` +
+        `• <b>Người in:</b> ${tgEscape(session.full_name)}\n\n` +
         `<i>Các phiếu trên đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
 
       await sendTelegramMessage(tgMessage);

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { requireRole } from "@/lib/session";
 import { removeVietnameseTones } from "@/lib/tiengViet";
-import { sendTelegramMessage } from "@/lib/telegram";
+import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
     await sendTelegramMessage(
       `${isPending ? "📥 <b>KHO YÊU CẦU IMPORT PHIẾU — CHỜ DUYỆT</b>" : "✅ <b>ĐÃ IMPORT LÔ PHIẾU MỚI (chờ in)</b>"}\n` +
         `-----------------------------------------\n` +
-        `• <b>Người gửi:</b> ${session.full_name}\n` +
+        `• <b>Người gửi:</b> ${tgEscape(session.full_name)}\n` +
         `• <b>Tổng số phiếu:</b> ${addedCount} phiếu\n` +
         `• <b>Model lỗi/bỏ qua:</b> ${invalid.length} dòng\n\n` +
         `${isPending ? "⏳ <i>Vui lòng vào trang quản trị duyệt phiếu.</i>" : "🔗 <i>Phiếu đã sẵn sàng để in.</i>"}`

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { removeVietnameseTones } from '@/lib/tiengViet';
-import { sendTelegramMessage } from '@/lib/telegram';
+import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
 
 // Helper to generate a random search code for QR
@@ -272,15 +272,18 @@ export async function POST(request: NextRequest) {
 
     // 4. Send Telegram Notification
     const choDuyet = ticketData.trang_thai === 'cho_duyet';
+    const serialText = isMulti
+      ? `(${so_may} máy — theo danh sách)`
+      : cleanedSerial ? `(S/N: ${tgEscape(cleanedSerial)})` : '(Chưa có Serial)';
     const tgMessage = `${choDuyet ? '🕵️ <b>YÊU CẦU CẤP PHIẾU — CHỜ DUYỆT</b>' : '📝 <b>PHIẾU BẢO HÀNH MỚI (chờ in)</b>'}\n` +
       `-----------------------------------------\n` +
       `• <b>Số phiếu:</b> ${soPhieu != null ? `#${soPhieu}` : '(cấp khi duyệt)'}\n` +
-      `• <b>Người đăng ký:</b> ${String(nguoi_dang_ky).trim()}\n` +
-      `• <b>Khách hàng:</b> ${ten_khach_hang.trim()}\n` +
-      `• <b>Địa chỉ:</b> ${dia_chi.trim()}\n` +
-      `• <b>Model:</b> ${model_name} ${cleanedSerial ? `(S/N: ${cleanedSerial})` : '(Chưa có Serial)'}\n` +
+      `• <b>Người đăng ký:</b> ${tgEscape(String(nguoi_dang_ky).trim())}\n` +
+      `• <b>Khách hàng:</b> ${tgEscape(ten_khach_hang.trim())}\n` +
+      `• <b>Địa chỉ:</b> ${tgEscape(dia_chi.trim())}\n` +
+      `• <b>Model:</b> ${tgEscape(model_name)} ${serialText}\n` +
       `• <b>Bảo hành:</b> ${Number(so_ban_chup).toLocaleString('vi-VN')} bản / ${so_thang} tháng\n` +
-      `• <b>Địa điểm:</b> ${dia_diem_bao_hanh}\n\n` +
+      `• <b>Địa điểm:</b> ${tgEscape(dia_diem_bao_hanh)}\n\n` +
       `${choDuyet ? '⏳ <i>Cần duyệt trong mục Duyệt &amp; In trước khi in.</i>' : '🔗 <i>Xem và in phiếu tại Duyệt &amp; In.</i>'}`;
 
     await sendTelegramMessage(tgMessage);

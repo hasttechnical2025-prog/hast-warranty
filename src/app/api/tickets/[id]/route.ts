@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { sendTelegramMessage } from '@/lib/telegram';
+import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
 
 // Xoá hẳn 1 phiếu (chỉ admin). Serial đính kèm tự xoá theo (ON DELETE CASCADE).
@@ -128,8 +128,8 @@ export async function PUT(
        const tgMessage = `✅ <b>ĐÃ IN PHIẾU BẢO HÀNH</b>\n` +
       `-----------------------------------------\n` +
       `• <b>Số phiếu:</b> #${ticket.so_phieu}\n` +
-      `• <b>Khách hàng:</b> ${ticket.ten_khach_hang}\n` +
-      `• <b>Model:</b> ${ticket.model_name}\n\n` +
+      `• <b>Khách hàng:</b> ${tgEscape(ticket.ten_khach_hang)}\n` +
+      `• <b>Model:</b> ${tgEscape(ticket.model_name)}\n\n` +
       `<i>Phiếu đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
 
        await sendTelegramMessage(tgMessage);

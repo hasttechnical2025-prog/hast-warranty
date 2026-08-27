@@ -1,3 +1,14 @@
+// Escape ký tự đặc biệt của HTML để không phá parse_mode:"HTML" của Telegram.
+// BẮT BUỘC bọc mọi giá trị ĐỘNG (tên khách, địa chỉ, model, serial…) trước khi
+// nhét vào chuỗi tin nhắn — nếu không, giá trị chứa &, <, > sẽ làm Telegram trả 400
+// và notification bị bỏ im lặng.
+export function tgEscape(v: unknown): string {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
 export async function sendTelegramMessage(text: string): Promise<boolean> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_GROUP_CHAT_ID;
