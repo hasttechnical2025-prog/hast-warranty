@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Hệ thống Quản lý & In phiếu Bảo hành - HSTC",
-  description: "Đăng ký, quản lý và in phiếu bảo hành khớp phôi A5 ngang",
+  description: "Đăng ký, quản lý và in phiếu bảo hành",
   // iOS: cho phép mở FULL-SCREEN (không thanh Safari) khi thêm vào màn hình chính.
   appleWebApp: {
     capable: true,
