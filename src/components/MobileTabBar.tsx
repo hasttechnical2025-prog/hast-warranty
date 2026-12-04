@@ -1,0 +1,52 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { FilePlus, ListChecks } from "lucide-react";
+
+type Role = "guest" | "manager" | "admin" | null;
+
+// Thanh điều hướng đáy — CHỈ cho mobile (ẩn ở >= md).
+// Mobile chỉ cần 2 việc: Đăng ký + Duyệt. Guest chỉ đăng ký nên không cần thanh này.
+export function MobileTabBar() {
+  const pathname = usePathname();
+  const [role, setRole] = useState<Role>(null);
+
+  useEffect(() => {
+    fetch("/api/admin/me")
+      .then((r) => r.json())
+      .then((d) => setRole(d.authenticated ? d.role : null))
+      .catch(() => setRole(null));
+  }, [pathname]);
+
+  // Ẩn ở trang tra cứu khách + trang đăng nhập (giống Header).
+  if (pathname?.startsWith("/lookup") || pathname?.startsWith("/admin/login")) return null;
+  // Chỉ hiện cho manager/admin (có cả đăng ký lẫn duyệt).
+  if (role !== "manager" && role !== "admin") return null;
+
+  const regActive = pathname === "/" || pathname === "/hang-loat";
+  const duyetActive = pathname.startsWith("/admin");
+
+  const item = (active: boolean) =>
+    `flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs font-medium transition-colors ${
+      active ? "text-brand-700" : "text-slate-500"
+    }`;
+
+  return (
+    <>
+      {/* Chừa chỗ để nội dung không bị thanh cố định che */}
+      <div className="h-16 md:hidden" aria-hidden />
+      <nav className="no-print fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgba(0,0,0,0.04)] md:hidden">
+        <Link href="/" className={item(regActive)} aria-current={regActive ? "page" : undefined}>
+          <FilePlus className="h-6 w-6" />
+          Đăng ký
+        </Link>
+        <Link href="/admin" className={item(duyetActive)} aria-current={duyetActive ? "page" : undefined}>
+          <ListChecks className="h-6 w-6" />
+          Duyệt
+        </Link>
+      </nav>
+    </>
+  );
+}

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Be_Vietnam_Pro, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/Header";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import NoKeyShortcuts from "@/components/NoKeyShortcuts";
 import "./globals.css";
 
@@ -46,6 +47,7 @@ export default function RootLayout({
         <main className="flex-1 flex flex-col">
           {children}
         </main>
+        <MobileTabBar />
       </body>
     </html>
   );
