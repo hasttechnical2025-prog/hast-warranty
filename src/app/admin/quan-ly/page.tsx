@@ -2,11 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { SlidersHorizontal, Cpu, Crop, Users, ChevronRight } from "lucide-react";
-import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
+import { Cpu, Users, ChevronRight } from "lucide-react";
 
-// Trang "hub" quản trị — chủ yếu cho mobile (vào từ tab đáy "Quản lý").
-// Trên PC vẫn dùng được, nhưng PC thường điều hướng bằng pill "Cài đặt" + tab con.
+// Trang "hub" quản trị cho mobile (vào từ tab đáy "Quản lý").
+// Chỉ 2 mục chính cần dùng trên điện thoại; Hệ thống/Căn phôi làm trên PC.
 const ITEMS = [
   {
     href: "/admin/nguoi-dung",
@@ -21,20 +20,6 @@ const ITEMS = [
     desc: "Danh mục model; mặc định bản chụp & thời hạn bảo hành",
     icon: Cpu,
     tint: "bg-emerald-50 text-emerald-600",
-  },
-  {
-    href: "/admin/cai-dat",
-    label: "Hệ thống",
-    desc: "Thương hiệu, logo, nội dung phôi & tra cứu",
-    icon: SlidersHorizontal,
-    tint: "bg-amber-50 text-amber-600",
-  },
-  {
-    href: "/admin/can-phoi",
-    label: "Căn phôi",
-    desc: "Canh lề in khớp phôi A5 (nên làm trên máy tính)",
-    icon: Crop,
-    tint: "bg-slate-100 text-slate-500",
   },
 ];
 
@@ -52,15 +37,7 @@ export default function QuanLyHubPage() {
 
   return (
     <div className="flex-1 flex flex-col">
-      {/* PC vẫn thấy thanh tab con quen thuộc; mobile đã có hub bên dưới */}
-      <div className="hidden md:block">
-        <AdminSettingsTabs />
-      </div>
-
       <div className="mx-auto w-full max-w-3xl px-4 py-6">
-        <h1 className="mb-1 text-xl font-bold text-slate-800">Quản lý</h1>
-        <p className="mb-5 text-sm text-slate-500">Cấu hình hệ thống và dữ liệu danh mục.</p>
-
         <ul className="space-y-3">
           {ITEMS.map(({ href, label, desc, icon: Icon, tint }) => (
             <li key={href}>

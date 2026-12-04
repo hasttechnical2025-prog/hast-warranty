@@ -26,7 +26,8 @@ export function AdminSettingsTabs() {
       .catch(() => {});
   }, [pathname]);
   return (
-    <div className="border-b border-slate-200 bg-white no-print">
+    // Ẩn trên mobile (đã có tab đáy "Quản lý" + trang hub); chỉ hiện từ >= md.
+    <div className="hidden md:block border-b border-slate-200 bg-white no-print">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <nav className="flex gap-1 overflow-x-auto">
           {TABS.map(({ href, label, icon: Icon }) => {
