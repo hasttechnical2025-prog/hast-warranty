@@ -28,9 +28,11 @@ export function MobileTabBar() {
   const regActive = pathname === "/" || pathname === "/hang-loat";
   const duyetActive = pathname.startsWith("/admin");
 
+  // Tab đang chọn: nền + chữ xanh đậm, có vạch chỉ báo trên đỉnh.
+  // Tab không chọn: xám nhạt để phân biệt rõ ràng.
   const item = (active: boolean) =>
-    `flex flex-1 flex-col items-center justify-center gap-0.5 py-2 text-xs font-medium transition-colors ${
-      active ? "text-brand-700" : "text-slate-500"
+    `relative flex flex-1 flex-col items-center justify-center gap-1 py-2.5 text-xs font-semibold transition-colors ${
+      active ? "text-brand-700" : "text-slate-400"
     }`;
 
   return (
@@ -39,11 +41,13 @@ export function MobileTabBar() {
       <div className="h-16 md:hidden" aria-hidden />
       <nav className="no-print fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgba(0,0,0,0.04)] md:hidden">
         <Link href="/" className={item(regActive)} aria-current={regActive ? "page" : undefined}>
-          <FilePlus className="h-6 w-6" />
+          {regActive && <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-brand-600" aria-hidden />}
+          <FilePlus className={`h-6 w-6 ${regActive ? "" : "stroke-[1.75]"}`} />
           Đăng ký
         </Link>
         <Link href="/admin" className={item(duyetActive)} aria-current={duyetActive ? "page" : undefined}>
-          <ListChecks className="h-6 w-6" />
+          {duyetActive && <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-brand-600" aria-hidden />}
+          <ListChecks className={`h-6 w-6 ${duyetActive ? "" : "stroke-[1.75]"}`} />
           Duyệt
         </Link>
       </nav>
