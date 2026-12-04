@@ -337,23 +337,23 @@ export default function AdminDashboardPage() {
         </button>
       )}
 
-      {/* Thẻ KPI — mobile: hàng chip gọn cuộn ngang */}
-      <div className="mb-4 -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {/* Thẻ KPI — mobile: lưới cố định 2×2 (không co dãn khi số liệu load) */}
+      <div className="mb-4 grid grid-cols-2 gap-2 md:hidden">
         {STAT_CARDS.map(({ key, label, field }) => {
           const active = filter === key;
           return (
             <button
               key={label}
               onClick={() => key && setFilter(key)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition ${
                 active
                   ? "border-brand-600 bg-brand-600 text-white"
                   : "border-slate-200 bg-white text-slate-600"
               } ${key ? "cursor-pointer" : "cursor-default"}`}
             >
-              <span>{label}</span>
+              <span className="truncate">{label}</span>
               <span
-                className={`rounded-full px-1.5 text-xs font-bold ${
+                className={`shrink-0 rounded-full px-1.5 text-xs font-bold ${
                   active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
                 }`}
               >
