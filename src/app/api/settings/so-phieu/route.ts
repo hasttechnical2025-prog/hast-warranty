@@ -18,10 +18,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Số phiếu tiếp theo phải là số nguyên dương" }, { status: 400 });
     }
 
-    // Kiểm tra số phiếu lớn nhất hiện có
+    // Kiểm tra số phiếu lớn nhất hiện có.
+    // Phải loại phiếu CHƯA có số (so_phieu NULL ở trạng thái 'cho_duyet'): Postgres xếp NULL
+    // lên đầu khi DESC, nếu không lọc sẽ trả NULL -> guard tưởng max=0 và cho reset về số thấp.
     const { data: maxRow } = await supabaseAdmin
       .from("pbh_phieu_bao_hanh")
       .select("so_phieu")
+      .not("so_phieu", "is", null)
       .order("so_phieu", { ascending: false })
       .limit(1)
       .maybeSingle();

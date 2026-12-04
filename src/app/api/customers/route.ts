@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { removeVietnameseTones } from '@/lib/tiengViet';
+import { requireRole } from '@/lib/session';
 
 export async function GET(request: NextRequest) {
   try {
+    // Tìm khách hàng trả về tên + địa chỉ (PII) -> chỉ cho người đã đăng nhập
+    // (guest/manager/admin đều dùng ô tìm khách khi đăng ký phiếu).
+    if (!(await requireRole())) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const query = searchParams.get('q') || '';
 

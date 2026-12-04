@@ -22,6 +22,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const rows: any[] = Array.isArray(body?.tickets) ? body.tickets : [];
     if (rows.length === 0) return NextResponse.json({ error: "Không có dòng nào" }, { status: 400 });
+    if (rows.length > 5000) return NextResponse.json({ error: "Tối đa 5000 dòng mỗi lần import." }, { status: 400 });
 
     const invalid: string[] = [];
     const seen = new Set<number>();
@@ -126,6 +127,23 @@ export async function POST(request: NextRequest) {
       ({ data: ins, error } = await supabaseAdmin.from("pbh_phieu_bao_hanh").insert(noCol).select("so_phieu"));
     }
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    // Nâng sequence qua SỐ PHIẾU LỚN NHẤT hiện có -> phiếu duyệt sau (lấy số qua nextval)
+    // không trùng số đã import. An toàn: (max+1) chắc chắn chưa tồn tại nên không gây va chạm;
+    // nếu sequence đang cao hơn thì đây chỉ tái dùng các số đã rollback (không có trong bảng).
+    try {
+      const { data: maxRow } = await supabaseAdmin
+        .from("pbh_phieu_bao_hanh")
+        .select("so_phieu")
+        .not("so_phieu", "is", null)
+        .order("so_phieu", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const maxSo = Number(maxRow?.so_phieu ?? 0);
+      if (maxSo > 0) await supabaseAdmin.rpc("pbh_set_next_so_phieu", { n: maxSo + 1 });
+    } catch {
+      /* không chặn kết quả import nếu RPC chưa có (migration 003) */
+    }
 
     return NextResponse.json({ added: ins?.length || 0, skipped, invalid });
   } catch (err: any) {

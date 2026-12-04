@@ -101,6 +101,9 @@ export async function POST(request: NextRequest) {
     const serialList: string[] = Array.isArray(serials)
       ? Array.from(new Set(serials.map(cleanSerial).filter(Boolean)))
       : [];
+    if (serialList.length > 500) {
+      return NextResponse.json({ error: "Tối đa 500 serial mỗi phiếu." }, { status: 400 });
+    }
     const isMulti = serialList.length > 0;
     const so_may = isMulti ? serialList.length : 1;
 
@@ -135,8 +138,10 @@ export async function POST(request: NextRequest) {
 
       if (existingCusts && existingCusts.length > 0) {
         finalCustomerId = existingCusts[0].id;
-        // Ghi đè địa chỉ mới vào khách cũ
-        if (existingCusts[0].dia_chi !== dia_chi) {
+        // KHÔNG đè địa chỉ khách cũ khi chỉ khớp theo tên chuẩn hoá (hai đơn vị khác nhau
+        // cùng tên rút gọn có thể đè địa chỉ của nhau). Chỉ điền khi khách cũ đang trống địa chỉ.
+        // (Phiếu vẫn lưu dia_chi nhập vào -> phôi in luôn đúng dù không cập nhật khách.)
+        if (!existingCusts[0].dia_chi && dia_chi) {
           await supabaseAdmin
             .from('pbh_khach_hang')
             .update({ dia_chi: dia_chi })

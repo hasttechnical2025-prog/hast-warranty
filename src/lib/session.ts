@@ -89,8 +89,11 @@ export async function requireRole(...roles: Role[]): Promise<Payload | null> {
       .from("pbh_users")
       .select("role, is_active")
       .eq("id", session.id)
-      .single();
-    if (error) return session; // bảng chưa migrate -> tạm tin token
+      .maybeSingle();
+    // Lỗi truy vấn (VD bảng pbh_users chưa migrate) -> tạm tin token để không khoá cả hệ thống.
+    if (error) return session;
+    // maybeSingle: không có dòng -> data = null, error = null. Nghĩa là user đã bị XOÁ ->
+    // thu hồi phiên ngay (trước đây dùng .single() nên xoá user vẫn lọt vì bị coi là "lỗi").
     if (!data || data.is_active === false || data.role !== session.role) return null;
   } catch {
     return session;

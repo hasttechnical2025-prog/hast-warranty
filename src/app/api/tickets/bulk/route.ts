@@ -33,6 +33,9 @@ export async function POST(request: NextRequest) {
     if (machines.length === 0) {
       return NextResponse.json({ error: "Chưa có máy nào để tạo phiếu" }, { status: 400 });
     }
+    if (machines.length > 500) {
+      return NextResponse.json({ error: "Tối đa 500 máy mỗi lần tạo phiếu." }, { status: 400 });
+    }
 
     // 1) Khách hàng: tái dùng theo tên chuẩn hoá, cập nhật địa chỉ (như tạo phiếu lẻ)
     let finalCustomerId = shared.khach_hang_id || null;
@@ -42,12 +45,15 @@ export async function POST(request: NextRequest) {
     } else {
       const { data: existing } = await supabaseAdmin
         .from("pbh_khach_hang")
-        .select("id")
+        .select("id, dia_chi")
         .eq("ten_chuan_hoa", normalizedName)
         .limit(1);
       if (existing && existing.length > 0) {
         finalCustomerId = existing[0].id;
-        await supabaseAdmin.from("pbh_khach_hang").update({ dia_chi }).eq("id", finalCustomerId);
+        // Không đè địa chỉ khách cũ khi chỉ khớp theo tên chuẩn hoá; chỉ điền khi đang trống.
+        if (!existing[0].dia_chi && dia_chi) {
+          await supabaseAdmin.from("pbh_khach_hang").update({ dia_chi }).eq("id", finalCustomerId);
+        }
       } else {
         const { data: newCust } = await supabaseAdmin
           .from("pbh_khach_hang")

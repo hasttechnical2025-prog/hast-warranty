@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const rows: any[] = Array.isArray(body?.tickets) ? body.tickets : [];
     if (rows.length === 0) return NextResponse.json({ error: "Không có dòng nào để nhập" }, { status: 400 });
+    if (rows.length > 500) return NextResponse.json({ error: "Tối đa 500 dòng mỗi lần import." }, { status: 400 });
 
     const invalid: string[] = [];
     const clean: any[] = [];
@@ -160,6 +161,17 @@ export async function POST(request: NextRequest) {
     }
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    // 3b) Cấp SỐ PHIẾU cho lô vào thẳng 'cho_in' (manager/admin). Guest 'cho_duyet' để trống,
+    // cấp khi duyệt. Sau migration 008 so_phieu không còn tự sinh -> phải cấp chủ động,
+    // nếu không phiếu cho_in sẽ không có số và in ra phôi bị trống ô Số phiếu.
+    if (trang_thai === "cho_in" && ins && ins.length > 0) {
+      try {
+        await supabaseAdmin.rpc("pbh_assign_so_phieu_missing", { p_ids: ins.map((r: any) => r.id) });
+      } catch {
+        /* RPC chưa có (migration 008 chưa chạy) -> default nextval cũ đã gán sẵn số */
+      }
+    }
 
     // 4) Gửi thông báo Telegram
     const addedCount = ins?.length || 0;
