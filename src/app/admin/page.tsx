@@ -337,8 +337,35 @@ export default function AdminDashboardPage() {
         </button>
       )}
 
-      {/* Thẻ KPI */}
-      <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+      {/* Thẻ KPI — mobile: hàng chip gọn cuộn ngang */}
+      <div className="mb-4 -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 md:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {STAT_CARDS.map(({ key, label, field }) => {
+          const active = filter === key;
+          return (
+            <button
+              key={label}
+              onClick={() => key && setFilter(key)}
+              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
+                active
+                  ? "border-brand-600 bg-brand-600 text-white"
+                  : "border-slate-200 bg-white text-slate-600"
+              } ${key ? "cursor-pointer" : "cursor-default"}`}
+            >
+              <span>{label}</span>
+              <span
+                className={`rounded-full px-1.5 text-xs font-bold ${
+                  active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {counts[field]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Thẻ KPI — PC/tablet: lưới thẻ lớn */}
+      <div className="mb-6 hidden gap-3 sm:gap-4 md:grid md:grid-cols-2 lg:grid-cols-4">
         {STAT_CARDS.map(({ key, label, icon: Icon, tint, field }) => {
           const active = filter === key;
           return (

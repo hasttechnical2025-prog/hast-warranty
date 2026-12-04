@@ -404,8 +404,8 @@ export default function RegisterWarrantyPage() {
   return (
     <div className="w-full flex-1 px-4 py-8 sm:py-10">
       <div className="mx-auto grid w-full max-w-5xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-        {/* ===== Panel thương hiệu ===== */}
-        <aside className="relative flex flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-600 via-brand-600 to-brand-700 p-8 text-white">
+        {/* ===== Panel thương hiệu (chỉ hiện ở màn hình lớn — ẩn trên mobile cho gọn) ===== */}
+        <aside className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-600 via-brand-600 to-brand-700 p-8 text-white lg:flex">
           <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/10" />
           <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-white/5" />
 
