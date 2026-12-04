@@ -23,6 +23,11 @@ export function MobileTabBar() {
       .catch(() => setRole(null));
   }, [pathname]);
 
+  // Mỗi khi đổi trang (chuyển tab), cuộn lên đầu — tránh bị "treo" ở vị trí tab cũ.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
   // Ẩn ở trang tra cứu khách + trang đăng nhập (giống Header).
   if (pathname?.startsWith("/lookup") || pathname?.startsWith("/admin/login")) return null;
   // Chỉ hiện cho manager/admin (có cả đăng ký lẫn duyệt).
