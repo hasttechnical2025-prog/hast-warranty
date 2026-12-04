@@ -288,6 +288,35 @@ export default function AdminDashboardPage() {
     );
   };
 
+  // MOBILE: chỉ phục vụ DUYỆT — phiếu chờ duyệt mới có nút (Duyệt / Từ chối),
+  // các trạng thái khác chỉ xem (in/sửa/xóa để trên bản PC).
+  const renderMobileActions = (t: Ticket) => {
+    if (t.trang_thai !== "cho_duyet") return null;
+    return (
+      <div className="flex items-center gap-2">
+        <button
+          onClick={() => changeStatus(t.id, "cho_in")}
+          disabled={busyId === t.id}
+          title="Duyệt (cấp số phiếu)"
+          className="rounded-xl p-2.5 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50"
+        >
+          <CheckCheck className="h-5 w-5" />
+        </button>
+        <button
+          onClick={() => {
+            if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
+              changeStatus(t.id, "huy");
+          }}
+          disabled={busyId === t.id}
+          title="Từ chối"
+          className="rounded-xl p-2.5 bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
+        >
+          <XCircle className="h-5 w-5" />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 w-full flex-1 flex flex-col">
       <div className="mb-6">
@@ -334,7 +363,7 @@ export default function AdminDashboardPage() {
 
       {/* Bulk Action Bar */}
       {selectedIds.length > 0 && (
-        <div className="mb-4 p-3 bg-brand-50 border border-brand-200 rounded-xl flex items-center justify-between shadow-sm">
+        <div className="mb-4 p-3 bg-brand-50 border border-brand-200 rounded-xl hidden md:flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-brand-800">
               Đang chọn: <b>{selectedIds.length} phiếu</b>
@@ -389,7 +418,7 @@ export default function AdminDashboardPage() {
             </div>
 
             {/* In theo khoảng */}
-            <form onSubmit={handlePrintRange} className="flex items-center gap-2 bg-slate-100 p-1 rounded-lg border border-slate-200">
+            <form onSubmit={handlePrintRange} className="hidden md:flex items-center gap-2 bg-slate-100 p-1 rounded-lg border border-slate-200">
               <span className="text-xs font-semibold text-slate-500 px-1 hidden md:inline">Khoảng số phiếu:</span>
               <input
                 type="number"
@@ -421,7 +450,7 @@ export default function AdminDashboardPage() {
           {isAdmin && (
             <button
               onClick={() => setShowImport(true)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="hidden md:inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <FileSpreadsheet className="h-4 w-4" />
               Nhập dữ liệu cũ
@@ -497,17 +526,9 @@ export default function AdminDashboardPage() {
               {tickets.map((t) => (
                 <li key={t.id} className="p-4">
                   <div className="flex items-start justify-between gap-2">
-                    <label className="flex min-w-0 items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(t.id)}
-                        onChange={() => toggleSelect(t.id)}
-                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                      />
-                      <span className="text-lg font-bold text-slate-900">
-                        {t.so_phieu != null ? `#${t.so_phieu}` : <span className="text-base font-medium text-amber-500">(chờ duyệt)</span>}
-                      </span>
-                    </label>
+                    <span className="min-w-0 text-lg font-bold text-slate-900">
+                      {t.so_phieu != null ? `#${t.so_phieu}` : <span className="text-base font-medium text-amber-500">(chờ duyệt)</span>}
+                    </span>
                     {statusBadge(t.trang_thai)}
                   </div>
                   <div className="mt-1.5 break-words font-medium text-slate-800">{t.ten_khach_hang}</div>
@@ -518,7 +539,7 @@ export default function AdminDashboardPage() {
                     <span className="min-w-0 truncate text-xs text-slate-400">
                       {t.nguoi_dang_ky ? `${t.nguoi_dang_ky} · ` : ""}{formatDate(t.ngay_mua)}
                     </span>
-                    {renderActions(t, true)}
+                    {renderMobileActions(t)}
                   </div>
                 </li>
               ))}
