@@ -3,9 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FilePlus, ListChecks } from "lucide-react";
+import { FilePlus, ListChecks, Settings2 } from "lucide-react";
 
 type Role = "guest" | "manager" | "admin" | null;
+
+// Khu cài đặt/quản lý (admin) — để tab "Duyệt" không sáng nhầm khi ở các trang này.
+const QUANLY_PREFIXES = ["/admin/quan-ly", "/admin/cai-dat", "/admin/models", "/admin/can-phoi", "/admin/nguoi-dung"];
 
 // Thanh điều hướng đáy — CHỈ cho mobile (ẩn ở >= md).
 // Mobile chỉ cần 2 việc: Đăng ký + Duyệt. Guest chỉ đăng ký nên không cần thanh này.
@@ -25,8 +28,10 @@ export function MobileTabBar() {
   // Chỉ hiện cho manager/admin (có cả đăng ký lẫn duyệt).
   if (role !== "manager" && role !== "admin") return null;
 
+  const isAdmin = role === "admin";
   const regActive = pathname === "/" || pathname === "/hang-loat";
-  const duyetActive = pathname.startsWith("/admin");
+  const quanLyActive = QUANLY_PREFIXES.some((p) => pathname.startsWith(p));
+  const duyetActive = pathname.startsWith("/admin") && !quanLyActive;
 
   // Tab đang chọn: nền + chữ xanh đậm, có vạch chỉ báo trên đỉnh.
   // Tab không chọn: xám nhạt để phân biệt rõ ràng.
@@ -50,6 +55,13 @@ export function MobileTabBar() {
           <ListChecks className={`h-6 w-6 ${duyetActive ? "" : "stroke-[1.75]"}`} />
           Duyệt
         </Link>
+        {isAdmin && (
+          <Link href="/admin/quan-ly" className={item(quanLyActive)} aria-current={quanLyActive ? "page" : undefined}>
+            {quanLyActive && <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-brand-600" aria-hidden />}
+            <Settings2 className={`h-6 w-6 ${quanLyActive ? "" : "stroke-[1.75]"}`} />
+            Quản lý
+          </Link>
+        )}
       </nav>
     </>
   );

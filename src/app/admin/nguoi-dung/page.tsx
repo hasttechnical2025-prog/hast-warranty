@@ -66,6 +66,10 @@ export default function NguoiDungPage() {
     setUsername(u.username || "");
     setPassword("");
     setIsActive(u.is_active);
+    // Mobile: form nằm ở đầu trang -> cuộn lên cho dễ sửa
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   async function save() {
@@ -219,7 +223,8 @@ export default function NguoiDungPage() {
           <div className="p-4 border-b border-slate-100 bg-slate-50 font-bold text-slate-700">
             Người dùng ({users.length})
           </div>
-          <div className="overflow-x-auto flex-1">
+          {/* Bảng — chỉ PC/tablet */}
+          <div className="hidden md:block overflow-x-auto flex-1">
             <table className="w-full text-left text-sm whitespace-nowrap">
               <thead className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200">
                 <tr>
@@ -278,6 +283,59 @@ export default function NguoiDungPage() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Thẻ — chỉ mobile */}
+          <div className="md:hidden">
+            {loading ? (
+              <div className="px-5 py-12 text-center text-sm text-slate-500">Đang tải...</div>
+            ) : users.length === 0 ? (
+              <div className="px-5 py-12 text-center text-sm text-slate-500">
+                Chưa có người dùng. Tài khoản admin sẽ tự tạo khi bạn đăng nhập bằng mật khẩu quản trị.
+              </div>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {users.map((u) => (
+                  <li key={u.id} className="p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900">{u.full_name}</div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className={`rounded px-2 py-0.5 text-xs font-medium ${
+                            u.role === "admin" ? "bg-purple-100 text-purple-700" : u.role === "manager" ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
+                          }`}>{ROLE_LABEL[u.role]}</span>
+                          {u.is_active ? (
+                            <span className="text-xs font-medium text-brand-600">Hoạt động</span>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-400">Đã khoá</span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          {u.role === "guest" ? (
+                            <button onClick={() => setLinkUser(u)} className="inline-flex items-center gap-1 text-brand-600">
+                              <QrCode className="h-3.5 w-3.5" /> Link/QR đăng nhập
+                            </button>
+                          ) : (
+                            <>Đăng nhập: <span className="font-medium text-slate-700">{u.username || "—"}</span></>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 gap-1.5">
+                        <button onClick={() => toggleActive(u)} title={u.is_active ? "Khoá" : "Mở khoá"} className="rounded-lg bg-slate-100 p-2 text-slate-600 active:bg-amber-50 active:text-amber-600">
+                          <Power className="h-5 w-5" />
+                        </button>
+                        <button onClick={() => editUser(u)} title="Sửa" className="rounded-lg bg-slate-100 p-2 text-slate-600 active:bg-brand-50 active:text-brand-700">
+                          <Edit2 className="h-5 w-5" />
+                        </button>
+                        <button onClick={() => removeUser(u)} title="Xoá" className="rounded-lg bg-slate-100 p-2 text-slate-600 active:bg-red-50 active:text-red-600">
+                          <Trash2 className="h-5 w-5" />
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>

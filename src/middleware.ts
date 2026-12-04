@@ -33,7 +33,7 @@ async function verifyToken(token: string, secret: string): Promise<Payload | nul
   }
 }
 
-const ADMIN_ONLY = ['/admin/models', '/admin/can-phoi', '/admin/cai-dat', '/admin/nguoi-dung'];
+const ADMIN_ONLY = ['/admin/models', '/admin/can-phoi', '/admin/cai-dat', '/admin/nguoi-dung', '/admin/quan-ly'];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
