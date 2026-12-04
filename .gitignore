@@ -35,3 +35,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ban sao luu database (chua du lieu khach hang) + script chuyen DB tam thoi
+*.dump
+backup_supabase.dump
+migrate-supabase.ps1
