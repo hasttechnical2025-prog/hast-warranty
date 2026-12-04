@@ -188,7 +188,7 @@ export default function BulkRegisterPage() {
         {/* Thông tin chung */}
         <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-base font-bold text-slate-800">1. Thông tin chung</h2>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label className="mb-1 block text-sm font-medium text-slate-700">Người đăng ký</label>
               <div className="relative">
@@ -221,7 +221,7 @@ export default function BulkRegisterPage() {
                 ))}
               </div>
             </div>
-            <div className="sm:col-span-2">
+            <div className="md:col-span-2">
               <label className="mb-1 block text-sm font-medium text-slate-700">Địa chỉ khách hàng <span className="text-red-500">*</span></label>
               <textarea value={diaChi} onChange={(e) => setDiaChi(e.target.value)} className={`${inputCls} h-16 resize-none`} placeholder="Địa chỉ..." />
             </div>
@@ -304,6 +304,7 @@ export default function BulkRegisterPage() {
                       <td className="px-3 py-1.5">
                         <input
                           type="number"
+                          inputMode="numeric"
                           value={r.so_ban_chup}
                           onChange={(e) => setRow(i, { so_ban_chup: e.target.value })}
                           placeholder="mặc định"
@@ -313,6 +314,7 @@ export default function BulkRegisterPage() {
                       <td className="px-3 py-1.5">
                         <input
                           type="number"
+                          inputMode="numeric"
                           value={r.so_thang}
                           onChange={(e) => setRow(i, { so_thang: e.target.value })}
                           placeholder="mặc định"

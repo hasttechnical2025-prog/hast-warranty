@@ -601,7 +601,7 @@ export default function RegisterWarrantyPage() {
                   </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-2">
                   {/* Model */}
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -697,7 +697,7 @@ export default function RegisterWarrantyPage() {
 
                 {/* Hãng / Loại / Cấu hình: tự điền theo model, hoặc nhập tay khi là model mới */}
                 {isNewModel ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                     <div>
                       <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-slate-500">
                         Hãng SX <span className="text-red-500">*</span>
@@ -718,7 +718,7 @@ export default function RegisterWarrantyPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                     {[
                       { label: "Hãng sản xuất", value: hangSx },
                       { label: "Loại sản phẩm", value: loaiSanPham },
@@ -756,7 +756,7 @@ export default function RegisterWarrantyPage() {
               </div>
 
               <div className="space-y-4 sm:pl-11">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-2">
                   {/* Số bản chụp */}
                   <div>
                     <label className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -765,6 +765,7 @@ export default function RegisterWarrantyPage() {
                     <div className="relative">
                       <input
                         type="number"
+                        inputMode="numeric"
                         value={soBanChup}
                         onChange={(e) => setSoBanChup(e.target.value)}
                         placeholder="Để trống nếu không có"
@@ -791,6 +792,7 @@ export default function RegisterWarrantyPage() {
                     <div className="relative">
                       <input
                         type="number"
+                        inputMode="numeric"
                         value={soThang}
                         onChange={(e) => setSoThang(e.target.value)}
                         placeholder="Ví dụ: 12"

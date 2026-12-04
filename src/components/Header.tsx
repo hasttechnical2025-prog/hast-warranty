@@ -41,8 +41,10 @@ export function Header() {
   const isManagerUp = role === "manager" || role === "admin";
   const isAdmin = role === "admin";
 
+  // Trên mobile ẩn 3 mục điều hướng (đã có tab bar đáy); chỉ hiện ở >= md.
+  // Giữ lại logo + nút Đăng xuất cho gọn.
   const pill = (active: boolean) =>
-    `flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
+    `hidden md:flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition-colors ${
       active ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
     }`;
 
