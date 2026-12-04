@@ -191,6 +191,103 @@ export default function AdminDashboardPage() {
     );
   };
 
+  // Nhãn trạng thái (dùng cho thẻ mobile).
+  const statusBadge = (s: string) => {
+    const map: Record<string, { t: string; c: string }> = {
+      cho_duyet: { t: "Chờ duyệt", c: "bg-orange-100 text-orange-700" },
+      cho_in: { t: "Chờ in", c: "bg-amber-100 text-amber-700" },
+      da_in: { t: "Đã in", c: "bg-emerald-100 text-emerald-700" },
+      huy: { t: "Đã hủy", c: "bg-slate-100 text-slate-500" },
+    };
+    const m = map[s] || { t: s, c: "bg-slate-100 text-slate-500" };
+    return <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${m.c}`}>{m.t}</span>;
+  };
+
+  // Các nút thao tác theo trạng thái + vai trò. Dùng chung cho BẢNG (PC) và THẺ (mobile).
+  // big=true: nút to hơn cho mobile (chạm ≥44px). Logic/handlers giữ nguyên.
+  const renderActions = (t: Ticket, big = false) => {
+    const btn = big ? "rounded-xl p-2.5" : "rounded-lg p-2";
+    const ic = big ? "h-5 w-5" : "h-4 w-4";
+    return (
+      <div className={`flex items-center ${big ? "gap-2" : "justify-end gap-1.5"}`}>
+        {isAdmin && (
+          <button
+            onClick={() => setEditId(t.id)}
+            title="Sửa phiếu"
+            className={`${btn} bg-slate-100 text-slate-600 hover:bg-slate-200 transition`}
+          >
+            <Pencil className={ic} />
+          </button>
+        )}
+
+        {t.trang_thai === "cho_duyet" ? (
+          <>
+            <button
+              onClick={() => changeStatus(t.id, "cho_in")}
+              disabled={busyId === t.id}
+              title="Duyệt (cấp số phiếu)"
+              className={`${btn} bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50`}
+            >
+              <CheckCheck className={ic} />
+            </button>
+            <button
+              onClick={() => {
+                if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
+                  changeStatus(t.id, "huy");
+              }}
+              disabled={busyId === t.id}
+              title="Từ chối"
+              className={`${btn} bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50`}
+            >
+              <XCircle className={ic} />
+            </button>
+          </>
+        ) : (
+          <>
+            <Link
+              href={`/admin/print/${t.id}`}
+              title={t.trang_thai === "cho_in" ? "In phôi" : "In lại"}
+              className={`${btn} transition ${
+                t.trang_thai === "cho_in"
+                  ? "bg-brand-100 text-brand-700 hover:bg-brand-200"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              <Printer className={ic} />
+            </Link>
+            {t.trang_thai === "cho_in" && (
+              <button
+                onClick={() => {
+                  if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
+                    changeStatus(t.id, "huy");
+                }}
+                disabled={busyId === t.id}
+                title="Hủy phiếu (chuyển sang Đã hủy)"
+                className={`${btn} bg-amber-50 text-amber-600 hover:bg-amber-100 transition disabled:opacity-50`}
+              >
+                <Ban className={ic} />
+              </button>
+            )}
+          </>
+        )}
+
+        {isAdmin && (
+          <button
+            onClick={() => {
+              if (window.confirm(`XÓA HẲN phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"} khỏi hệ thống? Thao tác KHÔNG khôi phục được.`))
+                deleteTicket(t.id);
+            }}
+            disabled={busyId === t.id}
+            title="Xóa hẳn (không khôi phục)"
+            className={`${btn} bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50`}
+          >
+            <Trash2 className={ic} />
+          </button>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 w-full flex-1 flex flex-col">
       <div className="mb-6">
@@ -332,7 +429,7 @@ export default function AdminDashboardPage() {
           )}
         </div>
 
-        <div className="overflow-x-auto flex-1">
+        <div className="hidden md:block overflow-x-auto flex-1">
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead className="bg-slate-50 text-slate-600 font-medium border-b border-slate-200">
               <tr>
@@ -378,88 +475,55 @@ export default function AdminDashboardPage() {
                     <td className="px-4 py-4 max-w-[120px] whitespace-normal break-words font-medium" title={t.model_name}>{t.model_name}</td>
                     <td className="px-4 py-4">{t.serial || "-"}</td>
                     <td className="sticky right-0 z-10 bg-white px-4 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)] transition group-hover:bg-slate-50">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {isAdmin && (
-                          <button
-                            onClick={() => setEditId(t.id)}
-                            title="Sửa phiếu"
-                            className="rounded-lg p-2 bg-slate-100 text-slate-600 hover:bg-slate-200 transition"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                        )}
-
-                        {t.trang_thai === "cho_duyet" ? (
-                          <>
-                            <button
-                              onClick={() => changeStatus(t.id, "cho_in")}
-                              disabled={busyId === t.id}
-                              title="Duyệt (cấp số phiếu)"
-                              className="rounded-lg p-2 bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50"
-                            >
-                              <CheckCheck className="h-4 w-4" />
-                            </button>
-                            <button
-                              onClick={() => {
-                                if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
-                                  changeStatus(t.id, "huy");
-                              }}
-                              disabled={busyId === t.id}
-                              title="Từ chối"
-                              className="rounded-lg p-2 bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
-                            >
-                              <XCircle className="h-4 w-4" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <Link
-                              href={`/admin/print/${t.id}`}
-                              title={t.trang_thai === "cho_in" ? "In phôi" : "In lại"}
-                              className={`rounded-lg p-2 transition ${
-                                t.trang_thai === "cho_in"
-                                  ? "bg-brand-100 text-brand-700 hover:bg-brand-200"
-                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              }`}
-                            >
-                              <Printer className="h-4 w-4" />
-                            </Link>
-                            {t.trang_thai === "cho_in" && (
-                              <button
-                                onClick={() => {
-                                  if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
-                                    changeStatus(t.id, "huy");
-                                }}
-                                disabled={busyId === t.id}
-                                title="Hủy phiếu (chuyển sang Đã hủy)"
-                                className="rounded-lg p-2 bg-amber-50 text-amber-600 hover:bg-amber-100 transition disabled:opacity-50"
-                              >
-                                <Ban className="h-4 w-4" />
-                              </button>
-                            )}
-                          </>
-                        )}
-
-                        {isAdmin && (
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`XÓA HẲN phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"} khỏi hệ thống? Thao tác KHÔNG khôi phục được.`))
-                                deleteTicket(t.id);
-                            }}
-                            disabled={busyId === t.id}
-                            title="Xóa hẳn (không khôi phục)"
-                            className="rounded-lg p-2 bg-red-50 text-red-600 hover:bg-red-100 transition disabled:opacity-50"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
+                      {renderActions(t)}
                     </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* MOBILE: danh sách dạng thẻ (ẩn ở màn rộng, bảng ở trên ẩn ở màn hẹp) */}
+        <div className="md:hidden flex-1">
+          {loading ? (
+            <div className="px-6 py-12 text-center text-sm text-slate-500">Đang tải dữ liệu...</div>
+          ) : tickets.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm text-slate-500">
+              {search.trim() ? `Không tìm thấy phiếu khớp "${search.trim()}".` : "Không có phiếu nào ở mục này."}
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {tickets.map((t) => (
+                <li key={t.id} className="p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <label className="flex min-w-0 items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(t.id)}
+                        onChange={() => toggleSelect(t.id)}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                      />
+                      <span className="text-lg font-bold text-slate-900">
+                        {t.so_phieu != null ? `#${t.so_phieu}` : <span className="text-base font-medium text-amber-500">(chờ duyệt)</span>}
+                      </span>
+                    </label>
+                    {statusBadge(t.trang_thai)}
+                  </div>
+                  <div className="mt-1.5 break-words font-medium text-slate-800">{t.ten_khach_hang}</div>
+                  <div className="mt-0.5 break-words text-xs text-slate-500">
+                    {t.model_name}{t.serial ? ` · ${t.serial}` : ""}
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <span className="min-w-0 truncate text-xs text-slate-400">
+                      {t.nguoi_dang_ky ? `${t.nguoi_dang_ky} · ` : ""}{formatDate(t.ngay_mua)}
+                    </span>
+                    {renderActions(t, true)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 
