@@ -337,28 +337,30 @@ export default function AdminDashboardPage() {
         </button>
       )}
 
-      {/* Thẻ KPI — mobile: lưới cố định 2×2 (không co dãn khi số liệu load) */}
-      <div className="mb-4 grid grid-cols-2 gap-2 md:hidden">
-        {STAT_CARDS.map(({ key, label, field }) => {
+      {/* Tổng phiếu — mobile: dòng tổng quan (nhãn, KHÔNG phải nút lọc) */}
+      <div className="mb-2 flex items-center justify-between rounded-xl bg-slate-100 px-3.5 py-2 text-sm font-medium text-slate-500 md:hidden">
+        <span>Tổng phiếu</span>
+        <span className="text-base font-bold text-slate-800">{counts.total}</span>
+      </div>
+
+      {/* Thẻ lọc trạng thái — mobile: lưới cố định (không co dãn khi số liệu load) */}
+      <div className="mb-4 grid grid-cols-3 gap-2 md:hidden">
+        {STAT_CARDS.filter((c) => c.key).map(({ key, label, field }) => {
           const active = filter === key;
           return (
             <button
               key={label}
-              onClick={() => key && setFilter(key)}
-              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition ${
+              onClick={() => setFilter(key!)}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2 text-center text-xs font-medium transition ${
                 active
                   ? "border-brand-600 bg-brand-600 text-white"
                   : "border-slate-200 bg-white text-slate-600"
-              } ${key ? "cursor-pointer" : "cursor-default"}`}
+              }`}
             >
-              <span className="truncate">{label}</span>
-              <span
-                className={`shrink-0 rounded-full px-1.5 text-xs font-bold ${
-                  active ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"
-                }`}
-              >
+              <span className={`text-lg font-bold leading-none ${active ? "text-white" : "text-slate-800"}`}>
                 {counts[field]}
               </span>
+              <span className="truncate leading-tight">{label}</span>
             </button>
           );
         })}
@@ -367,14 +369,31 @@ export default function AdminDashboardPage() {
       {/* Thẻ KPI — PC/tablet: lưới thẻ lớn */}
       <div className="mb-6 hidden gap-3 sm:gap-4 md:grid md:grid-cols-2 lg:grid-cols-4">
         {STAT_CARDS.map(({ key, label, icon: Icon, tint, field }) => {
+          // "Tổng phiếu" là nhãn thống kê — không phải nút lọc (thẻ phẳng, không hover/chọn).
+          if (!key) {
+            return (
+              <div
+                key={label}
+                className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left"
+              >
+                <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${tint}`}>
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-slate-500">{label}</span>
+                  <span className="block text-2xl font-bold text-slate-800">{counts[field]}</span>
+                </span>
+              </div>
+            );
+          }
           const active = filter === key;
           return (
             <button
               key={label}
-              onClick={() => key && setFilter(key)}
-              className={`flex items-center gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition ${
-                key ? "hover:border-brand-300 cursor-pointer" : "cursor-default"
-              } ${active ? "border-brand-500 ring-2 ring-brand-500/15" : "border-slate-200"}`}
+              onClick={() => setFilter(key)}
+              className={`flex items-center gap-3 rounded-2xl border bg-white p-4 text-left shadow-sm transition cursor-pointer hover:border-brand-300 ${
+                active ? "border-brand-500 ring-2 ring-brand-500/15" : "border-slate-200"
+              }`}
             >
               <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${tint}`}>
                 <Icon className="h-5 w-5" />
