@@ -23,6 +23,7 @@ export function pairKey(hang: any, serial: any): string {
 
 export interface DupInfo {
   so_phieu: number | null;
+  ten_khach_hang: string | null;
 }
 
 // Tìm các cặp (hãng + serial) đã tồn tại trong hệ thống.
@@ -38,14 +39,14 @@ export async function findExistingSerialPairs(
   // 1) Bảng phiếu chính (serial đơn)
   let mainQ = supabaseAdmin
     .from("pbh_phieu_bao_hanh")
-    .select("id, so_phieu, serial, hang_sx, trang_thai")
+    .select("id, so_phieu, serial, hang_sx, trang_thai, ten_khach_hang")
     .in("serial", serials)
     .neq("trang_thai", "huy");
   if (opts.excludePhieuId != null) mainQ = mainQ.neq("id", opts.excludePhieuId);
   const { data: mainRows } = await mainQ;
   for (const r of mainRows || []) {
     const k = pairKey(r.hang_sx, r.serial);
-    if (!result.has(k)) result.set(k, { so_phieu: r.so_phieu ?? null });
+    if (!result.has(k)) result.set(k, { so_phieu: r.so_phieu ?? null, ten_khach_hang: r.ten_khach_hang ?? null });
   }
 
   // 2) Bảng serial con (phiếu nhiều máy) -> join sang phiếu cha để lấy hãng + trạng thái
@@ -59,7 +60,7 @@ export async function findExistingSerialPairs(
       const phieuIds = Array.from(new Set(childList.map((c: any) => c.phieu_id)));
       let parentQ = supabaseAdmin
         .from("pbh_phieu_bao_hanh")
-        .select("id, so_phieu, hang_sx, trang_thai")
+        .select("id, so_phieu, hang_sx, trang_thai, ten_khach_hang")
         .in("id", phieuIds)
         .neq("trang_thai", "huy");
       if (opts.excludePhieuId != null) parentQ = parentQ.neq("id", opts.excludePhieuId);
@@ -69,7 +70,7 @@ export async function findExistingSerialPairs(
         const p: any = parentMap.get(c.phieu_id);
         if (!p) continue; // phiếu đã huỷ / chính nó -> bỏ qua
         const k = pairKey(p.hang_sx, c.serial);
-        if (!result.has(k)) result.set(k, { so_phieu: p.so_phieu ?? null });
+        if (!result.has(k)) result.set(k, { so_phieu: p.so_phieu ?? null, ten_khach_hang: p.ten_khach_hang ?? null });
       }
     }
   } catch {
@@ -83,6 +84,7 @@ export interface SerialCheckResult {
   duplicate: boolean;
   reason?: "db" | "batch"; // trùng dữ liệu đã có, hoặc trùng ngay trong lô gửi lên
   so_phieu?: number | null;
+  ten_khach_hang?: string | null; // khách của phiếu đã tồn tại (khi reason = 'db')
 }
 
 // Kiểm tra 1 danh sách item theo từng index: trùng DB (reason 'db') hoặc trùng nội bộ lô (reason 'batch').
@@ -98,7 +100,7 @@ export async function checkSerialItems(
     if (!serial) return { duplicate: false };
     const k = pairKey(it.hang_sx, serial);
     const hit = existing.get(k);
-    if (hit) return { duplicate: true, reason: "db", so_phieu: hit.so_phieu };
+    if (hit) return { duplicate: true, reason: "db", so_phieu: hit.so_phieu, ten_khach_hang: hit.ten_khach_hang };
     if (seen.has(k)) return { duplicate: true, reason: "batch" };
     seen.add(k);
     return { duplicate: false };

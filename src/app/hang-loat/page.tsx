@@ -36,7 +36,9 @@ export default function BulkRegisterPage() {
   const [result, setResult] = useState<{ created: { id: number; so_phieu: number }[]; skipped: string[]; duplicates?: string[] } | null>(null);
 
   const [showSalesImport, setShowSalesImport] = useState(false);
-  const [dupFlags, setDupFlags] = useState<{ duplicate: boolean; so_phieu?: number | null }[]>([]);
+  const [dupFlags, setDupFlags] = useState<
+    { duplicate: boolean; reason?: "db" | "batch"; so_phieu?: number | null; ten_khach_hang?: string | null }[]
+  >([]);
 
   useEffect(() => {
     const today = new Date();
@@ -339,8 +341,12 @@ export default function BulkRegisterPage() {
                           }`}
                         />
                         {dup && (
-                          <span className="text-[11px] text-red-600">
-                            Đã có phiếu{dupFlags[i]?.so_phieu ? ` #${dupFlags[i]!.so_phieu}` : ""} — sẽ bị bỏ qua
+                          <span className="block text-[11px] text-red-600">
+                            {dupFlags[i]?.reason === "batch"
+                              ? "Trùng trong lưới — sẽ bị bỏ qua"
+                              : `Đã có phiếu${dupFlags[i]?.so_phieu ? ` #${dupFlags[i]!.so_phieu}` : ""}${
+                                  dupFlags[i]?.ten_khach_hang ? ` của ${dupFlags[i]!.ten_khach_hang}` : ""
+                                } — sẽ bị bỏ qua`}
                           </span>
                         )}
                       </td>

@@ -73,7 +73,7 @@ export default function RegisterWarrantyPage() {
   const [successTicket, setSuccessTicket] = useState<{ id: number; so_phieu: number | null; trang_thai?: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [dupSingle, setDupSingle] = useState<{ so_phieu: number | null } | null>(null); // serial đơn trùng
+  const [dupSingle, setDupSingle] = useState<{ so_phieu: number | null; ten_khach_hang: string | null } | null>(null); // serial đơn trùng
   const [dupMulti, setDupMulti] = useState<string[]>([]); // các serial trùng trong danh sách nhiều máy
 
   const suggestionRef = useRef<HTMLDivElement>(null);
@@ -360,7 +360,7 @@ export default function RegisterWarrantyPage() {
         .then((r) => r.json())
         .then((d) => {
           const res = d?.results?.[0];
-          setDupSingle(res?.duplicate ? { so_phieu: res.so_phieu ?? null } : null);
+          setDupSingle(res?.duplicate ? { so_phieu: res.so_phieu ?? null, ten_khach_hang: res.ten_khach_hang ?? null } : null);
         })
         .catch(() => setDupSingle(null));
     }, 400);
@@ -717,7 +717,8 @@ export default function RegisterWarrantyPage() {
                       </div>
                       {dupSingle && (
                         <p className="mt-1 text-xs font-medium text-red-600">
-                          Serial này đã có phiếu{dupSingle.so_phieu ? ` #${dupSingle.so_phieu}` : ""} trong hệ thống — không thể tạo trùng.
+                          Serial này đã có phiếu{dupSingle.so_phieu ? ` #${dupSingle.so_phieu}` : ""}
+                          {dupSingle.ten_khach_hang ? ` của ${dupSingle.ten_khach_hang}` : ""} — không thể tạo trùng.
                         </p>
                       )}
                     </div>

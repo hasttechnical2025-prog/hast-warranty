@@ -121,7 +121,8 @@ export async function POST(request: NextRequest) {
       rows.forEach((r, i) => {
         if (results[i].duplicate && r.serial) {
           const so = results[i].so_phieu;
-          duplicates.push(`${r.serial}${so ? ` (đã có phiếu #${so})` : ""}`);
+          const kh = results[i].ten_khach_hang;
+          duplicates.push(`${r.serial}${so ? ` — phiếu #${so}` : ""}${kh ? ` (${kh})` : ""}`);
         }
       });
       rows.splice(0, rows.length, ...keep);

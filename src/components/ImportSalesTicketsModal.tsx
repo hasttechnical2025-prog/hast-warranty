@@ -99,7 +99,9 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
   const [result, setResult] = useState<{ added: number; invalid: string[]; duplicates?: string[] } | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [models, setModels] = useState<string[]>([]);
-  const [dupFlags, setDupFlags] = useState<{ duplicate: boolean; so_phieu?: number | null }[]>([]);
+  const [dupFlags, setDupFlags] = useState<
+    { duplicate: boolean; reason?: "db" | "batch"; so_phieu?: number | null; ten_khach_hang?: string | null }[]
+  >([]);
   const [checkingDup, setCheckingDup] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -146,6 +148,10 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
   // Hợp lệ = đủ tên+model, model có trong hệ thống, và KHÔNG trùng serial
   const valid = rows.filter((r, i) => r.ten_khach_hang && r.model_name && knownModel(r) && !isDup(i));
   const dupList = rows.filter((_, i) => isDup(i));
+  // Chi tiết dòng trùng (serial + số phiếu + khách của phiếu đã có)
+  const dupDetails = rows
+    .map((r, i) => ({ r, info: dupFlags[i] }))
+    .filter((x) => x.info?.duplicate);
   const invalidCount = rows.filter((r, i) => !(r.ten_khach_hang && r.model_name && knownModel(r)) && !isDup(i)).length;
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -274,13 +280,25 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
                 </div>
               )}
 
-              {dupList.length > 0 && (
+              {dupDetails.length > 0 && (
                 <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-                  <b>{dupList.length} serial đã có trong hệ thống</b> — các dòng này sẽ không được nhập:
-                  <div className="mt-1 font-mono">
-                    {dupList.slice(0, 20).map((r) => r.serial).join(", ")}
-                    {dupList.length > 20 && ` … và ${dupList.length - 20} serial khác`}
-                  </div>
+                  <b>{dupDetails.length} serial trùng</b> — các dòng này sẽ không được nhập:
+                  <ul className="mt-1 space-y-0.5">
+                    {dupDetails.slice(0, 20).map(({ r, info }, k) => (
+                      <li key={k}>
+                        <span className="font-mono font-semibold">{r.serial}</span>
+                        {info?.reason === "batch" ? (
+                          <span> — trùng ngay trong file nhập</span>
+                        ) : (
+                          <>
+                            {info?.so_phieu ? ` — đã có ở phiếu #${info.so_phieu}` : " — đã tồn tại"}
+                            {info?.ten_khach_hang ? ` của ${info.ten_khach_hang}` : ""}
+                          </>
+                        )}
+                      </li>
+                    ))}
+                    {dupDetails.length > 20 && <li>… và {dupDetails.length - 20} serial khác</li>}
+                  </ul>
                 </div>
               )}
             </div>

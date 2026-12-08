@@ -91,7 +91,8 @@ export async function POST(request: NextRequest) {
       clean.forEach((c, i) => {
         if (results[i].duplicate && c.serial) {
           const so = results[i].so_phieu;
-          duplicates.push(`${c.serial}${so ? ` (đã có phiếu #${so})` : " (đã tồn tại)"}`);
+          const kh = results[i].ten_khach_hang;
+          duplicates.push(`${c.serial}${so ? ` — phiếu #${so}` : ""}${kh ? ` (${kh})` : " (đã tồn tại)"}`);
         }
       });
       clean.splice(0, clean.length, ...kept);
