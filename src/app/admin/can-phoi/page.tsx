@@ -9,6 +9,7 @@ import {
   type TicketLike,
 } from "@/lib/print-template";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
+import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 import { Save, Copy, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff } from "lucide-react";
 
 const SAMPLE: TicketLike = {
@@ -35,12 +36,19 @@ export default function CanPhoiPage() {
   const [showBg, setShowBg] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [msg, setMsg] = useState<string>("");
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
     fetch("/api/print-template")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d) && d.length) setProfiles(d);
+      })
+      .catch(() => {});
+    fetch("/api/settings")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d && !d.error) setSettings(d);
       })
       .catch(() => {});
     // lấy 1 phiếu thật làm mẫu (nếu có)
@@ -154,6 +162,8 @@ export default function CanPhoiPage() {
               selectedKey={selectedField}
               onSelectField={setSelectedField}
               onMoveField={(key, x, y) => updateField(key, { x, y })}
+              signatureSrc={settings.signature_data_url}
+              signatureWidthMm={settings.signature_width_mm}
             />
           </div>
 

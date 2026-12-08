@@ -18,6 +18,10 @@ interface WarrantySheetProps {
   showBg: boolean;
   /** id DOM cho khổ giấy. Mặc định "a5-print-sheet" (in đơn). In hàng loạt truyền "" để tránh trùng id. */
   domId?: string;
+  /** Ảnh chữ ký in sẵn (data URL). Rỗng = không in chữ ký. */
+  signatureSrc?: string;
+  /** Bề rộng chữ ký khi in (mm). */
+  signatureWidthMm?: number;
   /** Chế độ căn phôi: cho kéo-thả + hiện khối rỗng */
   editable?: boolean;
   selectedKey?: string | null;
@@ -90,6 +94,8 @@ export function WarrantySheet({
   selectedKey = null,
   onSelectField,
   onMoveField,
+  signatureSrc = "",
+  signatureWidthMm = 40,
 }: WarrantySheetProps) {
   const sheetRef = useRef<HTMLDivElement>(null);
   const [bgError, setBgError] = React.useState(false);
@@ -180,6 +186,17 @@ export function WarrantySheet({
           >
             {f.key === "qr" ? (
               <QRCodeSVG value={qrUrl} size={45} level="M" />
+            ) : f.key === "chu_ky" ? (
+              signatureSrc ? (
+                <img
+                  src={signatureSrc}
+                  alt="Chữ ký"
+                  style={{ width: signatureWidthMm + "mm", height: "auto", display: "block", pointerEvents: "none" }}
+                />
+              ) : (
+                // Chưa có ảnh chữ ký: hiện ô placeholder để căn vị trí (chỉ ở chế độ căn phôi)
+                <FieldText def={f} content="" baseFontPt={profile.font_pt} editable={editable} />
+              )
             ) : (
               <FieldText def={f} content={fieldContent(f.key, ticket)} baseFontPt={profile.font_pt} editable={editable} />
             )}

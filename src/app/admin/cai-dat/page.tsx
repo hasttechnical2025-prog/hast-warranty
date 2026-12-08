@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { DEFAULT_SETTINGS, type AppSettings, type BenefitItem } from "@/lib/settings";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
 import { benefitIcon, BENEFIT_ICON_MAP, BENEFIT_ICON_NAMES } from "@/lib/benefit-icons";
-import { Save, Upload, Trash2, Plus, X, Hash, AlertTriangle } from "lucide-react";
+import { Save, Upload, Trash2, Plus, X, Hash, AlertTriangle, PenLine } from "lucide-react";
 
 export default function CaiDatPage() {
   const [s, setS] = useState<AppSettings>(DEFAULT_SETTINGS);
@@ -14,6 +14,7 @@ export default function CaiDatPage() {
   const [iconPickerFor, setIconPickerFor] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const letterheadRef = useRef<HTMLInputElement>(null);
+  const signatureRef = useRef<HTMLInputElement>(null);
 
   // Số phiếu
   const [nextSoPhieu, setNextSoPhieu] = useState("");
@@ -63,6 +64,22 @@ export default function CaiDatPage() {
     }
     const reader = new FileReader();
     reader.onload = () => set("letterhead_data_url", String(reader.result || ""));
+    reader.readAsDataURL(file);
+  }
+
+  function onPickSignature(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setMsg("Lỗi: Tệp không phải hình ảnh.");
+      return;
+    }
+    if (file.size > 500 * 1024) {
+      setMsg("Lỗi: Ảnh chữ ký quá lớn (>500KB). Hãy chọn ảnh nhỏ hơn.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => set("signature_data_url", String(reader.result || ""));
     reader.readAsDataURL(file);
   }
 
@@ -223,6 +240,76 @@ export default function CaiDatPage() {
                 </button>
               )}
               <span className="text-[11px] text-slate-400">PNG/JPG ngang, tối đa 600KB.</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Chữ ký in sẵn */}
+        <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-1 flex items-center gap-2 text-base font-bold text-slate-800">
+            <PenLine className="h-4 w-4" /> Chữ ký in sẵn
+          </h2>
+          <p className="mb-4 text-xs text-slate-500">
+            Ảnh chữ ký nền trong suốt (PNG). Khi in có thể bật "Ký sẵn" để phiếu in ra đã có chữ ký, chỉ cần đóng dấu.
+            Vị trí chữ ký chỉnh ở mục <span className="font-semibold">Căn phôi</span> (khối "Chữ ký").
+          </p>
+          <div className="flex items-start gap-4">
+            <div
+              className="flex h-20 w-48 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+              style={{
+                backgroundImage:
+                  "linear-gradient(45deg,#e2e8f0 25%,transparent 25%),linear-gradient(-45deg,#e2e8f0 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#e2e8f0 75%),linear-gradient(-45deg,transparent 75%,#e2e8f0 75%)",
+                backgroundSize: "12px 12px",
+                backgroundPosition: "0 0,0 6px,6px -6px,-6px 0",
+              }}
+            >
+              {s.signature_data_url ? (
+                <img src={s.signature_data_url} alt="chữ ký" className="h-full w-full object-contain" />
+              ) : (
+                <span className="rounded bg-white/70 px-1 text-xs text-slate-400">Chưa có</span>
+              )}
+            </div>
+            <div className="flex flex-col gap-2">
+              <input ref={signatureRef} type="file" accept="image/*" onChange={onPickSignature} className="hidden" />
+              <button
+                onClick={() => signatureRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <Upload className="h-4 w-4" /> Chọn ảnh chữ ký
+              </button>
+              {s.signature_data_url && (
+                <button
+                  onClick={() => set("signature_data_url", "")}
+                  className="inline-flex items-center gap-2 text-xs font-medium text-red-600 hover:underline"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Xoá chữ ký
+                </button>
+              )}
+              <span className="text-[11px] text-slate-400">PNG trong suốt, tối đa 500KB.</span>
+            </div>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={s.signature_enabled}
+                onChange={(e) => set("signature_enabled", e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+              />
+              <span className="font-medium">Mặc định bật chữ ký khi mở màn in</span>
+            </label>
+            <div>
+              <label className={labelCls}>Bề rộng chữ ký khi in (mm)</label>
+              <input
+                type="number"
+                min={10}
+                max={120}
+                step={1}
+                value={s.signature_width_mm}
+                onChange={(e) => set("signature_width_mm", Number(e.target.value))}
+                className="w-32 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              />
             </div>
           </div>
         </div>

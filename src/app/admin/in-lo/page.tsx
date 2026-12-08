@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Printer, ArrowLeft, Eye, EyeOff, Check } from "lucide-react";
+import { Printer, ArrowLeft, Eye, EyeOff, Check, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
+import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
 interface Ticket extends TicketLike {
   id: number;
@@ -19,6 +20,8 @@ export default function InLoPage() {
   const [showBg, setShowBg] = useState(false);
   const [loading, setLoading] = useState(true);
   const [marking, setMarking] = useState(false);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [showSig, setShowSig] = useState(false);
 
   useEffect(() => {
     const ids = (new URLSearchParams(window.location.search).get("ids") || "")
@@ -28,6 +31,13 @@ export default function InLoPage() {
 
     fetch("/api/print-template").then((r) => r.json()).then((d) => {
       if (Array.isArray(d) && d.length) setProfiles(d);
+    }).catch(() => {});
+
+    fetch("/api/settings").then((r) => r.json()).then((d) => {
+      if (d && !d.error) {
+        setSettings(d);
+        setShowSig(!!d.signature_enabled && !!d.signature_data_url);
+      }
     }).catch(() => {});
 
     if (ids.length === 0) {
@@ -118,6 +128,18 @@ export default function InLoPage() {
             {showBg ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             {showBg ? "Ẩn phôi nền" : "Hiện phôi nền"}
           </button>
+          {settings.signature_data_url && (
+            <button
+              onClick={() => setShowSig((v) => !v)}
+              className={`flex items-center gap-1.5 rounded px-3 py-2 text-sm font-medium transition ${
+                showSig ? "bg-emerald-600 text-white hover:bg-emerald-700" : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+              }`}
+              title="Bật/Tắt chữ ký in sẵn trên tất cả phiếu"
+            >
+              <PenLine className="h-4 w-4" />
+              {showSig ? "Đã ký sẵn" : "Ký sẵn"}
+            </button>
+          )}
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 rounded bg-brand-600 px-4 py-2 text-sm font-semibold hover:bg-brand-700"
@@ -144,6 +166,8 @@ export default function InLoPage() {
               qrUrl={`${origin}/lookup/${t.ma_tra_cuu}`}
               showBg={showBg}
               domId=""
+              signatureSrc={showSig ? settings.signature_data_url : ""}
+              signatureWidthMm={settings.signature_width_mm}
             />
           </div>
         ))}

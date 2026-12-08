@@ -3,9 +3,10 @@
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { Printer, Check, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { Printer, Check, ArrowLeft, Eye, EyeOff, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
+import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
 interface Ticket extends TicketLike {
   id: number;
@@ -24,6 +25,8 @@ export default function PrintTicketPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [showBg, setShowBg] = useState<boolean>(true);
   const [markingDone, setMarkingDone] = useState<boolean>(false);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [showSig, setShowSig] = useState<boolean>(false);
 
   useEffect(() => {
     if (!ticketId) return;
@@ -46,6 +49,18 @@ export default function PrintTicketPage() {
         if (Array.isArray(data) && data.length) setProfiles(data);
       })
       .catch((err) => console.error("Error loading print template:", err));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data && !data.error) {
+          setSettings(data);
+          setShowSig(!!data.signature_enabled && !!data.signature_data_url);
+        }
+      })
+      .catch((err) => console.error("Error loading settings:", err));
   }, []);
 
   if (loading) {
@@ -152,6 +167,21 @@ export default function PrintTicketPage() {
             <span>{showBg ? "Ẩn phôi nền" : "Hiện phôi nền"}</span>
           </button>
 
+          {settings.signature_data_url && (
+            <button
+              onClick={() => setShowSig(!showSig)}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded text-sm font-medium transition ${
+                showSig
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  : "bg-slate-800 hover:bg-slate-700 text-slate-300"
+              }`}
+              title="Bật/Tắt chữ ký in sẵn trên phiếu"
+            >
+              <PenLine className="h-4 w-4" />
+              <span>{showSig ? "Đã ký sẵn" : "Ký sẵn"}</span>
+            </button>
+          )}
+
           <button
             onClick={handlePrint}
             className="flex items-center gap-1.5 px-4 py-2 bg-brand-600 hover:bg-brand-700 active:bg-brand-800 text-white rounded text-sm font-semibold transition shadow-sm"
@@ -176,7 +206,14 @@ export default function PrintTicketPage() {
       {/* Vùng làm việc canh giữa tờ A5 */}
       <div className="flex-1 overflow-auto flex items-center justify-center p-8 bg-slate-700 no-print-bg">
         <div className="shadow-2xl">
-          <WarrantySheet ticket={ticket} profile={profile} qrUrl={qrUrl} showBg={showBg} />
+          <WarrantySheet
+            ticket={ticket}
+            profile={profile}
+            qrUrl={qrUrl}
+            showBg={showBg}
+            signatureSrc={showSig ? settings.signature_data_url : ""}
+            signatureWidthMm={settings.signature_width_mm}
+          />
         </div>
       </div>
 

@@ -21,7 +21,8 @@ export type FieldKey =
   | "diadiem_kh"
   | "che_do_ban"
   | "che_do_thang"
-  | "qr";
+  | "qr"
+  | "chu_ky";
 
 export interface FieldDef {
   key: FieldKey;
@@ -81,6 +82,7 @@ export const DEFAULT_FIELDS: FieldDef[] = [
   { key: "che_do_ban", label: "Số bản chụp", x: 42, y: 91.9, w: 25, align: "center" },
   { key: "che_do_thang", label: "Số tháng", x: 106, y: 91.9, w: 12, align: "center" },
   { key: "qr", label: "Mã QR", x: 10, y: 27, align: "left" },
+  { key: "chu_ky", label: "Chữ ký", x: 150, y: 120, w: 45, align: "center" },
 ];
 
 export function makeDefaultProfile(profile_key: string, ten: string, bg_src: string): TemplateProfile {
@@ -168,5 +170,7 @@ export function fieldContent(key: FieldKey, t: TicketLike): string {
       return Number(t.so_thang) > 0 ? String(t.so_thang) : "";
     case "qr":
       return "";
+    case "chu_ky":
+      return ""; // ảnh chữ ký render riêng trong WarrantySheet
   }
 }
