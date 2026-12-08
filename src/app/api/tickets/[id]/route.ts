@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
+import { checkSerialItems } from '@/lib/serial-check';
 
 // Xoá hẳn 1 phiếu (chỉ admin). Serial đính kèm tự xoá theo (ON DELETE CASCADE).
 export async function DELETE(
@@ -33,7 +34,7 @@ export async function PUT(
     // Get current ticket (kiểm tra tồn tại + để thông báo Telegram)
     const { data: ticket, error: getErr } = await supabaseAdmin
       .from('pbh_phieu_bao_hanh')
-      .select('so_phieu, ten_khach_hang, model_name')
+      .select('so_phieu, ten_khach_hang, model_name, hang_sx')
       .eq('id', id)
       .single();
 
@@ -56,6 +57,21 @@ export async function PUT(
 
     if (body.serial !== undefined) {
       update.serial = body.serial ? String(body.serial).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : null;
+    }
+
+    // CHẶN SERIAL TRÙNG khi sửa (theo Hãng + Serial), loại trừ chính phiếu này, bỏ qua phiếu huỷ.
+    if (update.serial) {
+      const hang = (update.hang_sx ?? ticket.hang_sx) || "";
+      const [res] = await checkSerialItems([{ hang_sx: hang, serial: update.serial }], { excludePhieuId: Number(id) });
+      if (res.duplicate) {
+        return NextResponse.json(
+          {
+            error: `Serial ${update.serial} đã có phiếu${res.so_phieu ? ` #${res.so_phieu}` : ""} khác trong hệ thống. Không thể lưu trùng.`,
+            duplicate: true,
+          },
+          { status: 409 }
+        );
+      }
     }
     if (body.so_ban_chup !== undefined && body.so_ban_chup !== '') update.so_ban_chup = Number(body.so_ban_chup);
     if (body.so_thang !== undefined && body.so_thang !== '') update.so_thang = Number(body.so_thang);

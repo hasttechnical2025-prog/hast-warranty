@@ -33,9 +33,10 @@ export default function BulkRegisterPage() {
   const [pasteText, setPasteText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const [result, setResult] = useState<{ created: { id: number; so_phieu: number }[]; skipped: string[] } | null>(null);
+  const [result, setResult] = useState<{ created: { id: number; so_phieu: number }[]; skipped: string[]; duplicates?: string[] } | null>(null);
 
   const [showSalesImport, setShowSalesImport] = useState(false);
+  const [dupFlags, setDupFlags] = useState<{ duplicate: boolean; so_phieu?: number | null }[]>([]);
 
   useEffect(() => {
     const today = new Date();
@@ -49,9 +50,36 @@ export default function BulkRegisterPage() {
   const modelSet = useMemo(() => new Set(models.map((m) => m.model_name.toLowerCase())), [models]);
   const isKnown = (name: string) => !name.trim() || modelSet.has(name.trim().toLowerCase());
 
+  // Kiểm tra serial trùng (theo Hãng + Serial) cho từng dòng — debounce khi lưới đổi
+  const rowsKey = rows.map((r) => `${r.model_name}|${r.serial}`).join(";");
+  useEffect(() => {
+    const hasSerial = rows.some((r) => r.serial.trim());
+    if (!hasSerial) {
+      setDupFlags([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      fetch("/api/tickets/check-serials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: rows.map((r) => ({ model_name: r.model_name, serial: r.serial })) }),
+      })
+        .then((r) => r.json())
+        .then((d) => setDupFlags(Array.isArray(d?.results) ? d.results : []))
+        .catch(() => setDupFlags([]));
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsKey]);
+
+  const isDupRow = (i: number) => !!dupFlags[i]?.duplicate;
+
   const nonEmptyRows = rows.filter((r) => r.model_name.trim());
-  const validRows = nonEmptyRows.filter((r) => modelSet.has(r.model_name.trim().toLowerCase()));
+  const validRows = rows.filter(
+    (r, i) => r.model_name.trim() && modelSet.has(r.model_name.trim().toLowerCase()) && !isDupRow(i)
+  );
   const unknownRows = nonEmptyRows.filter((r) => !modelSet.has(r.model_name.trim().toLowerCase()));
+  const dupCount = rows.filter((r, i) => r.model_name.trim() && isDupRow(i)).length;
 
   function setRow(i: number, patch: Partial<Row>) {
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -103,7 +131,7 @@ export default function BulkRegisterPage() {
       });
       const data = await res.json();
       if (!res.ok && !data.created) throw new Error(data.error || "Tạo phiếu thất bại.");
-      setResult({ created: data.created || [], skipped: data.skipped || [] });
+      setResult({ created: data.created || [], skipped: data.skipped || [], duplicates: data.duplicates || [] });
     } catch (e: any) {
       setErrorMsg(e.message);
     } finally {
@@ -139,6 +167,12 @@ export default function BulkRegisterPage() {
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-700">
               <AlertTriangle className="mb-1 inline h-4 w-4" /> Bỏ qua {result.skipped.length} máy vì model chưa có trong hệ thống:
               <div className="mt-1 text-xs">{result.skipped.slice(0, 30).join(", ")}</div>
+            </div>
+          )}
+          {result.duplicates && result.duplicates.length > 0 && (
+            <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-left text-sm text-red-700">
+              <AlertTriangle className="mb-1 inline h-4 w-4" /> Bỏ qua {result.duplicates.length} máy vì serial đã có trong hệ thống:
+              <div className="mt-1 text-xs font-mono">{result.duplicates.slice(0, 30).join(", ")}</div>
             </div>
           )}
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
@@ -235,6 +269,7 @@ export default function BulkRegisterPage() {
             <div className="text-sm">
               <span className="font-semibold text-brand-600">{validRows.length} hợp lệ</span>
               {unknownRows.length > 0 && <span className="ml-2 font-semibold text-red-600">{unknownRows.length} model lạ (sẽ bỏ qua)</span>}
+              {dupCount > 0 && <span className="ml-2 font-semibold text-red-600">{dupCount} serial trùng (sẽ bỏ qua)</span>}
             </div>
           </div>
 
@@ -279,8 +314,9 @@ export default function BulkRegisterPage() {
               <tbody className="divide-y divide-slate-100">
                 {rows.map((r, i) => {
                   const bad = r.model_name.trim() && !isKnown(r.model_name);
+                  const dup = isDupRow(i);
                   return (
-                    <tr key={i} className={bad ? "bg-red-50" : ""}>
+                    <tr key={i} className={bad || dup ? "bg-red-50" : ""}>
                       <td className="px-3 py-1.5 text-slate-400">{i + 1}</td>
                       <td className="px-3 py-1.5">
                         <input
@@ -298,8 +334,15 @@ export default function BulkRegisterPage() {
                         <input
                           value={r.serial}
                           onChange={(e) => setRow(i, { serial: e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() })}
-                          className="w-full rounded border border-slate-300 px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          className={`w-full rounded border px-2 py-1 text-sm font-mono focus:outline-none focus:ring-2 ${
+                            dup ? "border-red-300 focus:ring-red-400" : "border-slate-300 focus:ring-brand-500"
+                          }`}
                         />
+                        {dup && (
+                          <span className="text-[11px] text-red-600">
+                            Đã có phiếu{dupFlags[i]?.so_phieu ? ` #${dupFlags[i]!.so_phieu}` : ""} — sẽ bị bỏ qua
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-1.5">
                         <input

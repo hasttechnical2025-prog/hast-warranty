@@ -73,6 +73,8 @@ export default function RegisterWarrantyPage() {
   const [successTicket, setSuccessTicket] = useState<{ id: number; so_phieu: number | null; trang_thai?: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [dupSingle, setDupSingle] = useState<{ so_phieu: number | null } | null>(null); // serial đơn trùng
+  const [dupMulti, setDupMulti] = useState<string[]>([]); // các serial trùng trong danh sách nhiều máy
 
   const suggestionRef = useRef<HTMLDivElement>(null);
   const modelBoxRef = useRef<HTMLDivElement>(null);
@@ -336,6 +338,58 @@ export default function RegisterWarrantyPage() {
   const parsedSerials = Array.from(
     new Set(serialList.split(/\r?\n/).map((s) => s.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()).filter(Boolean))
   );
+  const modelNameForCheck = selectedModel === "__new__" ? modelQuery.trim() : selectedModel;
+
+  // Cảnh báo serial đơn trùng (1 máy)
+  useEffect(() => {
+    if (isMultiMay) {
+      setDupSingle(null);
+      return;
+    }
+    const s = serial.trim();
+    if (!s) {
+      setDupSingle(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      fetch("/api/tickets/check-serials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: [{ model_name: modelNameForCheck, hang_sx: hangSx, serial: s }] }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          const res = d?.results?.[0];
+          setDupSingle(res?.duplicate ? { so_phieu: res.so_phieu ?? null } : null);
+        })
+        .catch(() => setDupSingle(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [serial, isMultiMay, modelNameForCheck, hangSx]);
+
+  // Cảnh báo serial trùng trong danh sách nhiều máy
+  const parsedKey = parsedSerials.join(",");
+  useEffect(() => {
+    if (!isMultiMay || parsedSerials.length === 0) {
+      setDupMulti([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      fetch("/api/tickets/check-serials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: parsedSerials.map((s) => ({ model_name: modelNameForCheck, hang_sx: hangSx, serial: s })) }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          const results = d?.results || [];
+          setDupMulti(parsedSerials.filter((_, i) => results[i]?.duplicate));
+        })
+        .catch(() => setDupMulti([]));
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMultiMay, parsedKey, modelNameForCheck, hangSx]);
 
   // ---- Màn hình thành công ----
   if (successTicket) {
@@ -658,9 +712,14 @@ export default function RegisterWarrantyPage() {
                           value={serial}
                           onChange={(e) => handleSerialChange(e.target.value)}
                           placeholder="Ví dụ: 600186"
-                          className={`${inputBase} pl-10 font-mono tracking-wide`}
+                          className={`${inputBase} pl-10 font-mono tracking-wide ${dupSingle ? "border-red-400 focus:border-red-400 focus:ring-red-500/15" : ""}`}
                         />
                       </div>
+                      {dupSingle && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          Serial này đã có phiếu{dupSingle.so_phieu ? ` #${dupSingle.so_phieu}` : ""} trong hệ thống — không thể tạo trùng.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -679,12 +738,19 @@ export default function RegisterWarrantyPage() {
                       className={`${inputBase} h-40 resize-y font-mono text-xs`}
                     />
                     <p className="mt-1 text-[11px] text-slate-500">
-                      <b className="text-brand-700">{parsedSerials.length}</b> serial hợp lệ
+                      <b className="text-brand-700">{parsedSerials.length - dupMulti.length}</b> serial sẽ tạo phiếu
                       {rawSerialLines > parsedSerials.length && (
                         <span className="text-amber-600"> · đã loại {rawSerialLines - parsedSerials.length} dòng trùng/trống</span>
                       )}
                       . Phôi sẽ ghi "Theo danh sách đính kèm"; in phụ lục serial riêng để kẹp cùng.
                     </p>
+                    {dupMulti.length > 0 && (
+                      <div className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                        <b>{dupMulti.length} serial đã có trong hệ thống</b> sẽ bị bỏ qua khi tạo:
+                        <span className="font-mono"> {dupMulti.slice(0, 15).join(", ")}</span>
+                        {dupMulti.length > 15 && <span> … và {dupMulti.length - 15} serial khác</span>}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -870,7 +936,9 @@ export default function RegisterWarrantyPage() {
                   !selectedModel ||
                   (isNewModel && (!modelQuery.trim() || !hangSx.trim())) ||
                   (isMultiMay && parsedSerials.length === 0) ||
-                  ((Number(soBanChup) || 0) <= 0 && (Number(soThang) || 0) <= 0)
+                  ((Number(soBanChup) || 0) <= 0 && (Number(soThang) || 0) <= 0) ||
+                  (!isMultiMay && !!dupSingle) ||
+                  (isMultiMay && parsedSerials.length > 0 && dupMulti.length >= parsedSerials.length)
                 }
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-600 py-3.5 font-bold text-white shadow-sm shadow-brand-500/20 transition hover:from-brand-700 hover:to-brand-700 active:from-brand-800 active:to-brand-800 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none"
               >

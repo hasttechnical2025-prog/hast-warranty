@@ -96,9 +96,11 @@ function parse(text: string): { rows: ParsedTicket[]; hadHeader: boolean } {
 export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
   const [text, setText] = useState("");
   const [importing, setImporting] = useState(false);
-  const [result, setResult] = useState<{ added: number; invalid: string[] } | null>(null);
+  const [result, setResult] = useState<{ added: number; invalid: string[]; duplicates?: string[] } | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [models, setModels] = useState<string[]>([]);
+  const [dupFlags, setDupFlags] = useState<{ duplicate: boolean; so_phieu?: number | null }[]>([]);
+  const [checkingDup, setCheckingDup] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Tải trước danh sách model để so khớp
@@ -115,9 +117,36 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
 
   const { rows, hadHeader } = useMemo(() => parse(text), [text]);
 
-  // Kiểm tra tính hợp lệ của phiếu
-  const valid = rows.filter((r) => r.ten_khach_hang && r.model_name && models.includes(r.model_name.toLowerCase().trim()));
-  const invalidCount = rows.length - valid.length;
+  // Kiểm tra serial trùng (theo Hãng + Serial) — chạy lại khi dữ liệu đổi
+  const rowsKey = rows.map((r) => `${r.model_name}|${r.serial}`).join(";");
+  useEffect(() => {
+    if (rows.length === 0) {
+      setDupFlags([]);
+      return;
+    }
+    setCheckingDup(true);
+    const t = setTimeout(() => {
+      fetch("/api/tickets/check-serials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items: rows.map((r) => ({ model_name: r.model_name, serial: r.serial })) }),
+      })
+        .then((r) => r.json())
+        .then((d) => setDupFlags(Array.isArray(d?.results) ? d.results : []))
+        .catch(() => setDupFlags([]))
+        .finally(() => setCheckingDup(false));
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsKey]);
+
+  const isDup = (i: number) => !!dupFlags[i]?.duplicate;
+  const knownModel = (r: ParsedTicket) => models.includes(r.model_name.toLowerCase().trim());
+
+  // Hợp lệ = đủ tên+model, model có trong hệ thống, và KHÔNG trùng serial
+  const valid = rows.filter((r, i) => r.ten_khach_hang && r.model_name && knownModel(r) && !isDup(i));
+  const dupList = rows.filter((_, i) => isDup(i));
+  const invalidCount = rows.filter((r, i) => !(r.ten_khach_hang && r.model_name && knownModel(r)) && !isDup(i)).length;
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
@@ -140,7 +169,7 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
       });
       const data = await res.json();
       if (!res.ok && !data.added) throw new Error(data.error || "Nhập dữ liệu thất bại");
-      setResult({ added: data.added || 0, invalid: data.invalid || [] });
+      setResult({ added: data.added || 0, invalid: data.invalid || [], duplicates: data.duplicates || [] });
       if (data.added > 0) {
         onImported();
       }
@@ -196,9 +225,15 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
             <div>
               <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
                 <span className="font-semibold text-brand-700">{valid.length} phiếu hợp lệ để import</span>
+                {checkingDup && <span className="text-xs text-slate-400">Đang kiểm tra serial trùng…</span>}
                 {invalidCount > 0 && (
                   <span className="flex items-center gap-1 text-amber-600 text-xs font-semibold">
                     <AlertTriangle className="h-4 w-4" /> {invalidCount} dòng lỗi (thiếu tên KH/Model hoặc Model chưa có trong hệ thống)
+                  </span>
+                )}
+                {dupList.length > 0 && (
+                  <span className="flex items-center gap-1 text-red-600 text-xs font-semibold">
+                    <AlertTriangle className="h-4 w-4" /> {dupList.length} serial trùng (đã có phiếu) — sẽ không nhập
                   </span>
                 )}
                 {!hadHeader && (
@@ -238,6 +273,16 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
                   </table>
                 </div>
               )}
+
+              {dupList.length > 0 && (
+                <div className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <b>{dupList.length} serial đã có trong hệ thống</b> — các dòng này sẽ không được nhập:
+                  <div className="mt-1 font-mono">
+                    {dupList.slice(0, 20).map((r) => r.serial).join(", ")}
+                    {dupList.length > 20 && ` … và ${dupList.length - 20} serial khác`}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -272,7 +317,7 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
           </button>
           <button
             onClick={doImport}
-            disabled={importing || valid.length === 0}
+            disabled={importing || checkingDup || valid.length === 0}
             className="rounded-lg bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:bg-slate-300"
           >
             {importing ? "Đang gửi duyệt..." : `Nhập ${valid.length || ""} phiếu`}

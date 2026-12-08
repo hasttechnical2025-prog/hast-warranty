@@ -42,6 +42,7 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
   const [diaDiemBaoHanh, setDiaDiemBaoHanh] = useState("Tại khách hàng");
   const [soBanChup, setSoBanChup] = useState("");
   const [soThang, setSoThang] = useState("");
+  const [dupWarn, setDupWarn] = useState<{ so_phieu: number | null } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -89,6 +90,32 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, []);
+
+  // Cảnh báo serial trùng khi sửa (bỏ qua chính phiếu này). Debounce theo serial/model/hãng.
+  useEffect(() => {
+    const s = serial.trim();
+    if (!s) {
+      setDupWarn(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      fetch("/api/tickets/check-serials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [{ model_name: selectedModel === "__new__" ? modelQuery.trim() : selectedModel, hang_sx: hangSx, serial: s }],
+          exclude_phieu_id: ticketId,
+        }),
+      })
+        .then((r) => r.json())
+        .then((d) => {
+          const res = d?.results?.[0];
+          setDupWarn(res?.duplicate ? { so_phieu: res.so_phieu ?? null } : null);
+        })
+        .catch(() => setDupWarn(null));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [serial, selectedModel, modelQuery, hangSx, ticketId]);
 
   const isNewModel = selectedModel === "__new__";
   const modelQ = modelQuery.trim().toLowerCase();
@@ -309,9 +336,14 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
                   <input
                     value={serial}
                     onChange={(e) => setSerial(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())}
-                    className={`${inputCls} font-mono`}
+                    className={`${inputCls} font-mono ${dupWarn ? "border-red-400 focus:ring-red-400" : ""}`}
                     placeholder="Ví dụ: 600186"
                   />
+                  {dupWarn && (
+                    <p className="mt-1 text-xs font-medium text-red-600">
+                      Serial này đã có phiếu{dupWarn.so_phieu ? ` #${dupWarn.so_phieu}` : ""} khác — không thể lưu trùng.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-medium text-slate-700">Địa điểm bảo hành</label>
@@ -369,7 +401,7 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
           </button>
           <button
             onClick={handleSave}
-            disabled={loading || saving}
+            disabled={loading || saving || !!dupWarn}
             className="flex items-center gap-2 rounded-lg bg-brand-600 px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:bg-slate-300"
           >
             <Save className="h-4 w-4" />

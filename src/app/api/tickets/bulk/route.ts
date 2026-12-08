@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { removeVietnameseTones } from "@/lib/tiengViet";
 import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 import { requireRole } from "@/lib/session";
+import { checkSerialItems } from "@/lib/serial-check";
 
 function genCode(): string {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -112,9 +113,30 @@ export async function POST(request: NextRequest) {
       rows.push(row);
     }
 
+    // --- CHẶN SERIAL TRÙNG (theo Hãng + Serial, bỏ qua phiếu huỷ). Dòng trùng -> loại, giữ phần còn lại ---
+    const duplicates: string[] = [];
+    if (rows.length) {
+      const results = await checkSerialItems(rows.map((r) => ({ hang_sx: r.hang_sx, serial: r.serial })));
+      const keep = rows.filter((_, i) => !results[i].duplicate);
+      rows.forEach((r, i) => {
+        if (results[i].duplicate && r.serial) {
+          const so = results[i].so_phieu;
+          duplicates.push(`${r.serial}${so ? ` (đã có phiếu #${so})` : ""}`);
+        }
+      });
+      rows.splice(0, rows.length, ...keep);
+    }
+
     if (rows.length === 0) {
       return NextResponse.json(
-        { created: [], skipped, error: "Không có máy hợp lệ. Các model lạ cần được thêm vào hệ thống trước." },
+        {
+          created: [],
+          skipped,
+          duplicates,
+          error: duplicates.length
+            ? "Tất cả máy có serial đều đã tồn tại trong hệ thống. Không có máy mới để tạo phiếu."
+            : "Không có máy hợp lệ. Các model lạ cần được thêm vào hệ thống trước.",
+        },
         { status: 400 }
       );
     }
@@ -148,11 +170,11 @@ export async function POST(request: NextRequest) {
         `-----------------------------------------\n` +
         `• <b>Khách hàng:</b> ${tgEscape(ten_khach_hang)}\n` +
         `• <b>Người đăng ký:</b> ${tgEscape(session.full_name)}\n` +
-        `• <b>Số lượng:</b> ${n} phiếu${skipped.length ? ` (bỏ qua ${skipped.length} máy model lạ)` : ""}\n\n` +
+        `• <b>Số lượng:</b> ${n} phiếu${skipped.length ? ` (bỏ qua ${skipped.length} máy model lạ)` : ""}${duplicates.length ? ` (bỏ qua ${duplicates.length} serial trùng)` : ""}\n\n` +
         `${choDuyet ? "⏳ <i>Cần duyệt trước khi in.</i>" : "🔗 <i>Vào Duyệt &amp; In để in hàng loạt.</i>"}`
     );
 
-    return NextResponse.json({ created: created || [], skipped });
+    return NextResponse.json({ created: created || [], skipped, duplicates });
   } catch (err: any) {
     console.error("Bulk create error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { removeVietnameseTones } from '@/lib/tiengViet';
 import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
+import { checkSerialItems, cleanSerial } from '@/lib/serial-check';
 
 // Helper to generate a random search code for QR
 function generateSearchCode(): string {
@@ -96,19 +97,42 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Thiếu thông tin bắt buộc (Khách hàng, Địa chỉ, Model)" }, { status: 400 });
     }
 
-    // Danh sách serial (nhiều máy): làm sạch + loại trùng
-    const cleanSerial = (s: any) => String(s || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-    const serialList: string[] = Array.isArray(serials)
+    // Danh sách serial (nhiều máy): làm sạch + loại trùng trong chính danh sách
+    const rawSerialList: string[] = Array.isArray(serials)
       ? Array.from(new Set(serials.map(cleanSerial).filter(Boolean)))
       : [];
-    if (serialList.length > 500) {
+    if (rawSerialList.length > 500) {
       return NextResponse.json({ error: "Tối đa 500 serial mỗi phiếu." }, { status: 400 });
     }
-    const isMulti = serialList.length > 0;
-    const so_may = isMulti ? serialList.length : 1;
-
+    const isMulti = rawSerialList.length > 0;
     // Serial đơn (chỉ khi 1 máy). Nhiều máy -> để null, serial nằm ở bảng con.
-    const cleanedSerial = isMulti ? null : serial ? cleanSerial(serial) : null;
+    const cleanedSerialRaw = isMulti ? null : serial ? cleanSerial(serial) : null;
+
+    // --- CHẶN SERIAL TRÙNG (theo Hãng + Serial, bỏ qua phiếu huỷ) ---
+    let serialList = rawSerialList;
+    let cleanedSerial = cleanedSerialRaw;
+    if (isMulti) {
+      const results = await checkSerialItems(rawSerialList.map((s) => ({ hang_sx: hang_sx || "", serial: s })));
+      serialList = rawSerialList.filter((_, i) => !results[i].duplicate);
+      if (serialList.length === 0) {
+        return NextResponse.json(
+          { error: "Tất cả serial trong danh sách đều đã tồn tại trong hệ thống. Không có máy mới để tạo phiếu.", duplicate: true },
+          { status: 409 }
+        );
+      }
+    } else if (cleanedSerialRaw) {
+      const [res] = await checkSerialItems([{ hang_sx: hang_sx || "", serial: cleanedSerialRaw }]);
+      if (res.duplicate) {
+        return NextResponse.json(
+          {
+            error: `Serial ${cleanedSerialRaw} đã có phiếu${res.so_phieu ? ` #${res.so_phieu}` : ""} trong hệ thống. Không thể tạo phiếu trùng.`,
+            duplicate: true,
+          },
+          { status: 409 }
+        );
+      }
+    }
+    const so_may = isMulti ? serialList.length : 1;
 
     let finalCustomerId = khach_hang_id;
     const normalizedName = removeVietnameseTones(ten_khach_hang);

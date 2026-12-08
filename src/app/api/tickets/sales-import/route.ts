@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase";
 import { requireRole } from "@/lib/session";
 import { removeVietnameseTones } from "@/lib/tiengViet";
 import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
+import { checkSerialItems } from "@/lib/serial-check";
 
 export const dynamic = "force-dynamic";
 
@@ -82,8 +83,32 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // --- CHẶN SERIAL TRÙNG (theo Hãng + Serial, bỏ qua phiếu huỷ). Dòng trùng -> loại, giữ phần còn lại ---
+    const duplicates: string[] = [];
+    if (clean.length) {
+      const results = await checkSerialItems(clean.map((c) => ({ hang_sx: c.hang_sx, serial: c.serial })));
+      const kept = clean.filter((_, i) => !results[i].duplicate);
+      clean.forEach((c, i) => {
+        if (results[i].duplicate && c.serial) {
+          const so = results[i].so_phieu;
+          duplicates.push(`${c.serial}${so ? ` (đã có phiếu #${so})` : " (đã tồn tại)"}`);
+        }
+      });
+      clean.splice(0, clean.length, ...kept);
+    }
+
     if (clean.length === 0) {
-      return NextResponse.json({ added: 0, invalid, error: "Không có dòng dữ liệu nào hợp lệ." }, { status: 400 });
+      return NextResponse.json(
+        {
+          added: 0,
+          invalid,
+          duplicates,
+          error: duplicates.length
+            ? "Tất cả serial đều đã tồn tại trong hệ thống. Không có dòng mới để nhập."
+            : "Không có dòng dữ liệu nào hợp lệ.",
+        },
+        { status: 400 }
+      );
     }
 
     // 1) Khách hàng: tìm/tạo theo tên chuẩn hoá (gộp 1 lượt cho nhanh)
@@ -181,11 +206,12 @@ export async function POST(request: NextRequest) {
         `-----------------------------------------\n` +
         `• <b>Người gửi:</b> ${tgEscape(session.full_name)}\n` +
         `• <b>Tổng số phiếu:</b> ${addedCount} phiếu\n` +
-        `• <b>Model lỗi/bỏ qua:</b> ${invalid.length} dòng\n\n` +
+        `• <b>Model lỗi/bỏ qua:</b> ${invalid.length} dòng\n` +
+        `• <b>Serial trùng bỏ qua:</b> ${duplicates.length} dòng\n\n` +
         `${isPending ? "⏳ <i>Vui lòng vào trang quản trị duyệt phiếu.</i>" : "🔗 <i>Phiếu đã sẵn sàng để in.</i>"}`
     );
 
-    return NextResponse.json({ added: addedCount, invalid });
+    return NextResponse.json({ added: addedCount, invalid, duplicates });
   } catch (err: any) {
     console.error("Sales ticket import error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
