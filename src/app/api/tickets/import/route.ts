@@ -2,15 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { requireRole } from "@/lib/session";
 import { removeVietnameseTones } from "@/lib/tiengViet";
+import { chunkArray, generateSearchCode } from "@/lib/codes";
 
 export const dynamic = "force-dynamic";
-
-function genCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let r = "";
-  for (let i = 0; i < 12; i++) r += chars.charAt(Math.floor(Math.random() * chars.length));
-  return r;
-}
 
 // Nhập dữ liệu bảo hành CŨ (lịch sử) từ Excel/GSheets. CHỈ ADMIN.
 // Giữ nguyên Số phiếu gốc, trạng thái = da_in. Trùng số phiếu -> bỏ qua (báo).
@@ -58,24 +52,29 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ added: 0, skipped: [], invalid, error: "Không có dòng hợp lệ." }, { status: 400 });
     }
 
-    // Bỏ qua số phiếu đã tồn tại
+    // Bỏ qua số phiếu đã tồn tại (chia chunk tránh 414 URI Too Long với file nhiều nghìn dòng)
     const sps = clean.map((c) => c.so_phieu);
-    const { data: existing } = await supabaseAdmin.from("pbh_phieu_bao_hanh").select("so_phieu").in("so_phieu", sps);
-    const existSet = new Set((existing || []).map((e: any) => e.so_phieu));
+    const existSet = new Set<number>();
+    for (const batch of chunkArray(sps, 200)) {
+      const { data: existing } = await supabaseAdmin.from("pbh_phieu_bao_hanh").select("so_phieu").in("so_phieu", batch);
+      for (const e of existing || []) existSet.add((e as any).so_phieu);
+    }
     const toIns = clean.filter((c) => !existSet.has(c.so_phieu));
     const skipped = clean.filter((c) => existSet.has(c.so_phieu)).map((c) => c.so_phieu);
     if (toIns.length === 0) return NextResponse.json({ added: 0, skipped, invalid });
 
-    // Khách hàng: tìm/tạo theo tên chuẩn hoá (gộp 1 lượt cho nhanh)
+    // Khách hàng: tìm/tạo theo tên chuẩn hoá (chia chunk cho an toàn)
     const nameNorm = new Map<string, string>();
     for (const c of toIns) if (!nameNorm.has(c.ten)) nameNorm.set(c.ten, removeVietnameseTones(c.ten));
     const norms = Array.from(new Set(nameNorm.values()));
     const custByNorm = new Map<string, number>();
-    const { data: existCusts } = await supabaseAdmin
-      .from("pbh_khach_hang")
-      .select("id, ten_chuan_hoa")
-      .in("ten_chuan_hoa", norms);
-    for (const c of existCusts || []) custByNorm.set(c.ten_chuan_hoa, c.id);
+    for (const batch of chunkArray(norms, 100)) {
+      const { data: existCusts } = await supabaseAdmin
+        .from("pbh_khach_hang")
+        .select("id, ten_chuan_hoa")
+        .in("ten_chuan_hoa", batch);
+      for (const c of existCusts || []) custByNorm.set((c as any).ten_chuan_hoa, (c as any).id);
+    }
 
     const missingNorms = norms.filter((n) => !custByNorm.has(n));
     if (missingNorms.length) {
@@ -88,11 +87,13 @@ export async function POST(request: NextRequest) {
         const r = firstByNorm.get(n);
         return { ten_khach_hang: r.ten, ten_chuan_hoa: n, dia_chi: r.dia_chi };
       });
-      const { data: created } = await supabaseAdmin
-        .from("pbh_khach_hang")
-        .insert(newCusts)
-        .select("id, ten_chuan_hoa");
-      for (const c of created || []) custByNorm.set(c.ten_chuan_hoa, c.id);
+      for (const batch of chunkArray(newCusts, 200)) {
+        const { data: created } = await supabaseAdmin
+          .from("pbh_khach_hang")
+          .insert(batch)
+          .select("id, ten_chuan_hoa");
+        for (const c of created || []) custByNorm.set((c as any).ten_chuan_hoa, (c as any).id);
+      }
     }
 
     // Dựng phiếu
@@ -111,22 +112,26 @@ export async function POST(request: NextRequest) {
         so_thang: c.so_thang,
         dia_diem_bao_hanh: c.dia_diem_bao_hanh,
         nguoi_dang_ky: session.full_name,
-        ma_tra_cuu: genCode(),
+        ma_tra_cuu: generateSearchCode(),
         trang_thai: "da_in", // dữ liệu cũ = đã cấp/đã in
       };
       if (c.ngay_mua) row.ngay_mua = c.ngay_mua;
       return row;
     });
 
-    let { data: ins, error } = await supabaseAdmin
-      .from("pbh_phieu_bao_hanh")
-      .insert(ticketRows)
-      .select("so_phieu");
-    if (error && /nguoi_dang_ky/.test(error.message || "")) {
-      const noCol = ticketRows.map(({ nguoi_dang_ky, ...r }) => r);
-      ({ data: ins, error } = await supabaseAdmin.from("pbh_phieu_bao_hanh").insert(noCol).select("so_phieu"));
+    let addedCount = 0;
+    for (const batch of chunkArray(ticketRows, 300)) {
+      let { data: ins, error } = await supabaseAdmin
+        .from("pbh_phieu_bao_hanh")
+        .insert(batch)
+        .select("so_phieu");
+      if (error && /nguoi_dang_ky/.test(error.message || "")) {
+        const noCol = batch.map(({ nguoi_dang_ky, ...r }) => r);
+        ({ data: ins, error } = await supabaseAdmin.from("pbh_phieu_bao_hanh").insert(noCol).select("so_phieu"));
+      }
+      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+      addedCount += ins?.length || 0;
     }
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
     // Nâng sequence qua SỐ PHIẾU LỚN NHẤT hiện có -> phiếu duyệt sau (lấy số qua nextval)
     // không trùng số đã import. An toàn: (max+1) chắc chắn chưa tồn tại nên không gây va chạm;
@@ -145,7 +150,7 @@ export async function POST(request: NextRequest) {
       /* không chặn kết quả import nếu RPC chưa có (migration 003) */
     }
 
-    return NextResponse.json({ added: ins?.length || 0, skipped, invalid });
+    return NextResponse.json({ added: addedCount, skipped, invalid });
   } catch (err: any) {
     console.error("Ticket import error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

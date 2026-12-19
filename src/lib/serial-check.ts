@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabase";
+import { chunkArray } from "@/lib/codes";
 
 // ===== Kiểm tra serial trùng (dùng chung cho mọi kênh tạo/sửa phiếu) =====
 // Quy tắc đã chốt:
@@ -36,36 +37,46 @@ export async function findExistingSerialPairs(
   const serials = Array.from(new Set(pairs.map((p) => cleanSerial(p.serial)).filter(Boolean)));
   if (serials.length === 0) return result;
 
-  // 1) Bảng phiếu chính (serial đơn)
-  let mainQ = supabaseAdmin
-    .from("pbh_phieu_bao_hanh")
-    .select("id, so_phieu, serial, hang_sx, trang_thai, ten_khach_hang")
-    .in("serial", serials)
-    .neq("trang_thai", "huy");
-  if (opts.excludePhieuId != null) mainQ = mainQ.neq("id", opts.excludePhieuId);
-  const { data: mainRows } = await mainQ;
-  for (const r of mainRows || []) {
-    const k = pairKey(r.hang_sx, r.serial);
-    if (!result.has(k)) result.set(k, { so_phieu: r.so_phieu ?? null, ten_khach_hang: r.ten_khach_hang ?? null });
+  // 1) Bảng phiếu chính (serial đơn) — chia chunk tránh 414 URI Too Long với PostgREST .in()
+  for (const batch of chunkArray(serials, 150)) {
+    let mainQ = supabaseAdmin
+      .from("pbh_phieu_bao_hanh")
+      .select("id, so_phieu, serial, hang_sx, trang_thai, ten_khach_hang")
+      .in("serial", batch)
+      .neq("trang_thai", "huy");
+    if (opts.excludePhieuId != null) mainQ = mainQ.neq("id", opts.excludePhieuId);
+    const { data: mainRows } = await mainQ;
+    for (const r of mainRows || []) {
+      const k = pairKey(r.hang_sx, r.serial);
+      if (!result.has(k)) result.set(k, { so_phieu: r.so_phieu ?? null, ten_khach_hang: r.ten_khach_hang ?? null });
+    }
   }
 
   // 2) Bảng serial con (phiếu nhiều máy) -> join sang phiếu cha để lấy hãng + trạng thái
   try {
-    const { data: childRows } = await supabaseAdmin
-      .from("pbh_phieu_serial")
-      .select("serial, phieu_id")
-      .in("serial", serials);
-    const childList = childRows || [];
+    const childList: { serial: string; phieu_id: number }[] = [];
+    for (const batch of chunkArray(serials, 150)) {
+      const { data: childRows } = await supabaseAdmin
+        .from("pbh_phieu_serial")
+        .select("serial, phieu_id")
+        .in("serial", batch);
+      if (childRows && childRows.length > 0) {
+        childList.push(...(childRows as { serial: string; phieu_id: number }[]));
+      }
+    }
     if (childList.length > 0) {
-      const phieuIds = Array.from(new Set(childList.map((c: any) => c.phieu_id)));
-      let parentQ = supabaseAdmin
-        .from("pbh_phieu_bao_hanh")
-        .select("id, so_phieu, hang_sx, trang_thai, ten_khach_hang")
-        .in("id", phieuIds)
-        .neq("trang_thai", "huy");
-      if (opts.excludePhieuId != null) parentQ = parentQ.neq("id", opts.excludePhieuId);
-      const { data: parents } = await parentQ;
-      const parentMap = new Map((parents || []).map((p: any) => [p.id, p]));
+      const phieuIds = Array.from(new Set(childList.map((c) => c.phieu_id)));
+      const parentMap = new Map<number, any>();
+      for (const idBatch of chunkArray(phieuIds, 150)) {
+        let parentQ = supabaseAdmin
+          .from("pbh_phieu_bao_hanh")
+          .select("id, so_phieu, hang_sx, trang_thai, ten_khach_hang")
+          .in("id", idBatch)
+          .neq("trang_thai", "huy");
+        if (opts.excludePhieuId != null) parentQ = parentQ.neq("id", opts.excludePhieuId);
+        const { data: parents } = await parentQ;
+        for (const p of parents || []) parentMap.set(p.id, p);
+      }
       for (const c of childList) {
         const p: any = parentMap.get(c.phieu_id);
         if (!p) continue; // phiếu đã huỷ / chính nó -> bỏ qua

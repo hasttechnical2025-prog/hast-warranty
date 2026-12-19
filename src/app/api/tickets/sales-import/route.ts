@@ -4,15 +4,9 @@ import { requireRole } from "@/lib/session";
 import { removeVietnameseTones } from "@/lib/tiengViet";
 import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 import { checkSerialItems } from "@/lib/serial-check";
+import { chunkArray, generateSearchCode } from "@/lib/codes";
 
 export const dynamic = "force-dynamic";
-
-function genCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let r = "";
-  for (let i = 0; i < 12; i++) r += chars.charAt(Math.floor(Math.random() * chars.length));
-  return r;
-}
 
 // API dành riêng cho Sales (guest) và Admin/Manager để import hàng loạt phiếu mới từ Excel
 // Tự sinh số phiếu (sequence), trạng thái = cho_duyet (nếu là guest) hoặc cho_in (nếu là manager/admin).
@@ -122,12 +116,14 @@ export async function POST(request: NextRequest) {
     const norms = Array.from(new Set(nameNorm.values()));
     const custByNorm = new Map<string, number>();
 
-    const { data: existCusts } = await supabaseAdmin
-      .from("pbh_khach_hang")
-      .select("id, ten_chuan_hoa")
-      .in("ten_chuan_hoa", norms);
-    for (const c of existCusts || []) {
-      custByNorm.set(c.ten_chuan_hoa, c.id);
+    for (const batch of chunkArray(norms, 100)) {
+      const { data: existCusts } = await supabaseAdmin
+        .from("pbh_khach_hang")
+        .select("id, ten_chuan_hoa")
+        .in("ten_chuan_hoa", batch);
+      for (const c of existCusts || []) {
+        custByNorm.set((c as any).ten_chuan_hoa, (c as any).id);
+      }
     }
 
     const missingNorms = norms.filter((n) => !custByNorm.has(n));
@@ -141,12 +137,14 @@ export async function POST(request: NextRequest) {
         const r = firstByNorm.get(n);
         return { ten_khach_hang: r.ten, ten_chuan_hoa: n, dia_chi: r.dia_chi };
       });
-      const { data: created } = await supabaseAdmin
-        .from("pbh_khach_hang")
-        .insert(newCusts)
-        .select("id, ten_chuan_hoa");
-      for (const c of created || []) {
-        custByNorm.set(c.ten_chuan_hoa, c.id);
+      for (const batch of chunkArray(newCusts, 200)) {
+        const { data: created } = await supabaseAdmin
+          .from("pbh_khach_hang")
+          .insert(batch)
+          .select("id, ten_chuan_hoa");
+        for (const c of created || []) {
+          custByNorm.set((c as any).ten_chuan_hoa, (c as any).id);
+        }
       }
     }
 
@@ -168,7 +166,7 @@ export async function POST(request: NextRequest) {
         so_thang: c.so_thang,
         dia_diem_bao_hanh: c.dia_diem_bao_hanh,
         nguoi_dang_ky: session.full_name,
-        ma_tra_cuu: genCode(),
+        ma_tra_cuu: generateSearchCode(),
         trang_thai,
       };
       if (c.ngay_mua) row.ngay_mua = c.ngay_mua;

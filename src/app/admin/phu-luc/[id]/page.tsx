@@ -30,7 +30,7 @@ export default function PhuLucPage() {
     Promise.all([
       fetch(`/api/tickets/${id}`).then((r) => r.json()),
       fetch(`/api/phieu-serial?phieu_id=${id}`).then((r) => r.json()),
-      fetch(`/api/settings`).then((r) => r.json()),
+      fetch(`/api/settings?full=1`).then((r) => r.json()),
     ])
       .then(([t, s, cfg]) => {
         if (t && !t.error) setTicket(t);

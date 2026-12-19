@@ -22,7 +22,7 @@ export default function CaiDatPage() {
   const [seqMsg, setSeqMsg] = useState("");
 
   useEffect(() => {
-    fetch("/api/settings")
+    fetch("/api/settings?full=1")
       .then((r) => r.json())
       .then((d) => {
         if (d && !d.error) setS(d);

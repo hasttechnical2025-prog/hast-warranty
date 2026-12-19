@@ -31,12 +31,19 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
-    // Get current ticket (kiểm tra tồn tại + để thông báo Telegram)
-    const { data: ticket, error: getErr } = await supabaseAdmin
+    // Get current ticket (kiểm tra tồn tại, check trùng serial + để thông báo Telegram)
+    let { data: ticket, error: getErr } = await supabaseAdmin
       .from('pbh_phieu_bao_hanh')
-      .select('so_phieu, ten_khach_hang, model_name, hang_sx')
+      .select('so_phieu, ten_khach_hang, model_name, hang_sx, serial, trang_thai, so_may')
       .eq('id', id)
       .single();
+    if (getErr && /so_may/.test(getErr.message || "")) {
+      ({ data: ticket, error: getErr } = await supabaseAdmin
+        .from('pbh_phieu_bao_hanh')
+        .select('so_phieu, ten_khach_hang, model_name, hang_sx, serial, trang_thai')
+        .eq('id', id)
+        .single() as any);
+    }
 
     if (getErr || !ticket) {
       return NextResponse.json({ error: "Không tìm thấy phiếu" }, { status: 404 });
@@ -55,24 +62,12 @@ export async function PUT(
       }
     }
 
-    if (body.serial !== undefined) {
+    const isMultiTicket = Number((ticket as any).so_may) > 1;
+    // Không cho ghi đè serial đơn lên phiếu nhiều máy (serial nằm ở bảng pbh_phieu_serial)
+    if (body.serial !== undefined && !isMultiTicket) {
       update.serial = body.serial ? String(body.serial).replace(/[^a-zA-Z0-9]/g, '').toUpperCase() : null;
     }
 
-    // CHẶN SERIAL TRÙNG khi sửa (theo Hãng + Serial), loại trừ chính phiếu này, bỏ qua phiếu huỷ.
-    if (update.serial) {
-      const hang = (update.hang_sx ?? ticket.hang_sx) || "";
-      const [res] = await checkSerialItems([{ hang_sx: hang, serial: update.serial }], { excludePhieuId: Number(id) });
-      if (res.duplicate) {
-        return NextResponse.json(
-          {
-            error: `Serial ${update.serial} đã có phiếu${res.so_phieu ? ` #${res.so_phieu}` : ""} khác trong hệ thống. Không thể lưu trùng.`,
-            duplicate: true,
-          },
-          { status: 409 }
-        );
-      }
-    }
     if (body.so_ban_chup !== undefined && body.so_ban_chup !== '') update.so_ban_chup = Number(body.so_ban_chup);
     if (body.so_thang !== undefined && body.so_thang !== '') update.so_thang = Number(body.so_thang);
 
@@ -85,6 +80,61 @@ export async function PUT(
       update.trang_thai = trang_thai;
       // Đóng dấu "người in" khi chuyển sang đã in
       if (trang_thai === 'da_in') update.nguoi_in = session.full_name;
+    }
+
+    // CHẶN SERIAL TRÙNG khi sửa (serial đổi, hãng đổi, hoặc khôi phục từ phiếu huỷ),
+    // loại trừ chính phiếu này và bỏ qua các phiếu đã huỷ.
+    const nextStatus = update.trang_thai ?? ticket.trang_thai;
+    const restoredFromCancel = ticket.trang_thai === 'huy' && nextStatus !== 'huy';
+    const shouldCheckSerial =
+      nextStatus !== 'huy' && ("serial" in update || "hang_sx" in update || restoredFromCancel);
+
+    if (shouldCheckSerial) {
+      const nextHang = (update.hang_sx ?? ticket.hang_sx) || "";
+      if (isMultiTicket) {
+        try {
+          const { data: childSerials } = await supabaseAdmin
+            .from("pbh_phieu_serial")
+            .select("serial")
+            .eq("phieu_id", Number(id));
+          const list = (childSerials || []).map((c: any) => String(c.serial || "")).filter(Boolean);
+          if (list.length > 0) {
+            const results = await checkSerialItems(
+              list.map((s) => ({ hang_sx: nextHang, serial: s })),
+              { excludePhieuId: Number(id) }
+            );
+            const dupIdx = results.findIndex((r) => r.duplicate);
+            if (dupIdx >= 0) {
+              const r = results[dupIdx];
+              return NextResponse.json(
+                {
+                  error: `Serial ${list[dupIdx]} đã có phiếu${r.so_phieu ? ` #${r.so_phieu}` : ""} khác trong hệ thống. Không thể lưu trùng.`,
+                  duplicate: true,
+                },
+                { status: 409 }
+              );
+            }
+          }
+        } catch {
+          /* bảng serial con chưa migrate */
+        }
+      } else {
+        const nextSerial = "serial" in update ? update.serial : ticket.serial;
+        if (nextSerial) {
+          const [res] = await checkSerialItems([{ hang_sx: nextHang, serial: nextSerial }], {
+            excludePhieuId: Number(id),
+          });
+          if (res.duplicate) {
+            return NextResponse.json(
+              {
+                error: `Serial ${nextSerial} đã có phiếu${res.so_phieu ? ` #${res.so_phieu}` : ""} khác trong hệ thống. Không thể lưu trùng.`,
+                duplicate: true,
+              },
+              { status: 409 }
+            );
+          }
+        }
+      }
     }
 
     // Chặn cập nhật rỗng các trường bắt buộc
@@ -127,10 +177,10 @@ export async function PUT(
       return NextResponse.json({ error: updateErr.message }, { status: 500 });
     }
 
-    // Khi DUYỆT (chuyển 'cho_duyet' -> 'cho_in') mà phiếu chưa có số -> CẤP SỐ PHIẾU tại đây.
+    // Khi DUYỆT ('cho_in') hoặc ĐÃ IN ('da_in') mà phiếu chưa có số -> CẤP SỐ PHIẾU tại đây.
     // (Trước migration 008 phiếu đã có số sẵn -> ticket.so_phieu != null -> bỏ qua.)
     let soPhieuMoi: number | null = ticket.so_phieu ?? null;
-    if (trang_thai === 'cho_in' && soPhieuMoi == null) {
+    if ((trang_thai === 'cho_in' || trang_thai === 'da_in') && soPhieuMoi == null) {
       try {
         const { data: assigned } = await supabaseAdmin.rpc('pbh_assign_so_phieu', { p_id: Number(id) });
         if (assigned != null) soPhieuMoi = Number(assigned);
@@ -143,9 +193,9 @@ export async function PUT(
     if (trang_thai === 'da_in') {
        const tgMessage = `✅ <b>ĐÃ IN PHIẾU BẢO HÀNH</b>\n` +
       `-----------------------------------------\n` +
-      `• <b>Số phiếu:</b> #${ticket.so_phieu}\n` +
-      `• <b>Khách hàng:</b> ${tgEscape(ticket.ten_khach_hang)}\n` +
-      `• <b>Model:</b> ${tgEscape(ticket.model_name)}\n\n` +
+      `• <b>Số phiếu:</b> ${soPhieuMoi != null ? `#${soPhieuMoi}` : '(chưa có số)'}\n` +
+      `• <b>Khách hàng:</b> ${tgEscape(update.ten_khach_hang ?? ticket.ten_khach_hang)}\n` +
+      `• <b>Model:</b> ${tgEscape(update.model_name ?? ticket.model_name)}\n\n` +
       `<i>Phiếu đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
 
        await sendTelegramMessage(tgMessage);

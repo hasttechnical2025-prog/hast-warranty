@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
+import { chunkArray } from "@/lib/codes";
 
 export const dynamic = "force-dynamic";
 
@@ -49,13 +50,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ added: 0, skipped: [], invalid, error: "Không có dòng hợp lệ để nhập." }, { status: 400 });
     }
 
-    // Lọc trùng với DB
+    // Lọc trùng với DB (chia chunk tránh 414 URI Too Long)
     const names = clean.map((m) => m.model_name);
-    const { data: existingRows } = await supabaseAdmin
-      .from("pbh_models")
-      .select("model_name")
-      .in("model_name", names);
-    const existing = new Set((existingRows || []).map((e: any) => e.model_name.toLowerCase()));
+    const existing = new Set<string>();
+    for (const batch of chunkArray(names, 150)) {
+      const { data: existingRows } = await supabaseAdmin
+        .from("pbh_models")
+        .select("model_name")
+        .in("model_name", batch);
+      for (const e of existingRows || []) existing.add(String((e as any).model_name).toLowerCase());
+    }
 
     const toInsert = clean.filter((m) => !existing.has(m.model_name.toLowerCase()));
     const skipped = clean.filter((m) => existing.has(m.model_name.toLowerCase())).map((m) => m.model_name);

@@ -4,13 +4,7 @@ import { removeVietnameseTones } from "@/lib/tiengViet";
 import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 import { requireRole } from "@/lib/session";
 import { checkSerialItems } from "@/lib/serial-check";
-
-function genCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let r = "";
-  for (let i = 0; i < 12; i++) r += chars.charAt(Math.floor(Math.random() * chars.length));
-  return r;
-}
+import { chunkArray, generateSearchCode } from "@/lib/codes";
 
 // Tạo NHIỀU phiếu 1 lần cho 1 khách (dự án nhiều máy).
 // body: { shared: {ten_khach_hang, dia_chi, ngay_mua?, dia_diem_bao_hanh?, khach_hang_id?}, machines: [{model_name, serial?, so_ban_chup?, so_thang?}] }
@@ -106,7 +100,7 @@ export async function POST(request: NextRequest) {
         so_thang,
         dia_diem_bao_hanh,
         nguoi_dang_ky: session.full_name,
-        ma_tra_cuu: genCode(),
+        ma_tra_cuu: generateSearchCode(),
         trang_thai,
       };
       if (ngay_mua) row.ngay_mua = ngay_mua;
@@ -155,16 +149,32 @@ export async function POST(request: NextRequest) {
 
     // 3b) Cấp SỐ PHIẾU cho lô: chỉ khi vào thẳng 'cho_in' (manager/admin). Guest 'cho_duyet'
     // -> để trống, cấp khi duyệt. Cấp theo thứ tự id để số liên tiếp theo thứ tự tạo.
-    if (trang_thai === "cho_in" && created && created.length > 0) {
+    let finalCreated = created || [];
+    if (trang_thai === "cho_in" && finalCreated.length > 0) {
       try {
-        await supabaseAdmin.rpc("pbh_assign_so_phieu_missing", { p_ids: created.map((c) => c.id) });
+        const ids = finalCreated.map((c) => c.id);
+        await supabaseAdmin.rpc("pbh_assign_so_phieu_missing", { p_ids: ids });
+        // Đọc lại số phiếu vừa cấp để client nhận được số phiếu thực tế thay vì null
+        const refreshed: { id: number; so_phieu: number | null }[] = [];
+        for (const idBatch of chunkArray(ids, 150)) {
+          const { data: rowsAfter } = await supabaseAdmin
+            .from("pbh_phieu_bao_hanh")
+            .select("id, so_phieu")
+            .in("id", idBatch)
+            .order("id", { ascending: true });
+          if (rowsAfter) refreshed.push(...(rowsAfter as any));
+        }
+        if (refreshed.length === finalCreated.length) {
+          refreshed.sort((a, b) => a.id - b.id);
+          finalCreated = refreshed;
+        }
       } catch {
         /* RPC chưa có (migration 008 chưa chạy) -> default nextval đã gán sẵn số */
       }
     }
 
     // 4) Telegram tóm tắt
-    const n = created?.length || 0;
+    const n = finalCreated.length;
     const choDuyet = trang_thai === "cho_duyet";
     await sendTelegramMessage(
       `${choDuyet ? "🕵️ <b>LÔ YÊU CẦU CẤP PHIẾU — CHỜ DUYỆT</b>" : "📝 <b>LÔ PHIẾU BẢO HÀNH MỚI (chờ in)</b>"}\n` +
@@ -175,56 +185,85 @@ export async function POST(request: NextRequest) {
         `${choDuyet ? "⏳ <i>Cần duyệt trước khi in.</i>" : "🔗 <i>Vào Duyệt &amp; In để in hàng loạt.</i>"}`
     );
 
-    return NextResponse.json({ created: created || [], skipped, duplicates });
+    return NextResponse.json({ created: finalCreated, skipped, duplicates });
   } catch (err: any) {
     console.error("Bulk create error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
 
-// Cập nhật trạng thái HÀNG LOẠT (ví dụ: chuyển 30 phiếu sang 'da_in')
+// Cập nhật trạng thái HÀNG LOẠT (duyệt hàng loạt -> 'cho_in', đánh dấu đã in -> 'da_in', huỷ -> 'huy')
 export async function PUT(request: NextRequest) {
   try {
     const session = await requireRole("manager", "admin");
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const body = await request.json();
-    const { ids, trang_thai } = body;
+    const rawIds: any[] = Array.isArray(body?.ids) ? body.ids : [];
+    const ids = Array.from(new Set(rawIds.map((x) => Number(x)).filter((n) => Number.isFinite(n) && n > 0)));
+    const { trang_thai } = body;
 
-    if (!Array.isArray(ids) || ids.length === 0) {
+    if (ids.length === 0) {
       return NextResponse.json({ error: "Không có phiếu nào được chọn" }, { status: 400 });
     }
     if (!['cho_in', 'da_in', 'huy'].includes(trang_thai)) {
       return NextResponse.json({ error: "Trạng thái không hợp lệ" }, { status: 400 });
     }
 
-    // Lấy thông tin sơ lược (số phiếu Min -> Max) để thông báo
-    const { data: ticketsToUpdate } = await supabaseAdmin
-      .from("pbh_phieu_bao_hanh")
-      .select("so_phieu")
-      .in("id", ids)
-      .order("so_phieu", { ascending: true });
+    // Nếu chuyển sang 'da_in', ghi nhận luôn nguoi_in (đồng nhất với PUT /api/tickets/[id])
+    const updatePayload: Record<string, any> = { trang_thai };
+    if (trang_thai === "da_in") updatePayload.nguoi_in = session.full_name;
 
-    const { error: updateErr } = await supabaseAdmin
-      .from("pbh_phieu_bao_hanh")
-      .update({ trang_thai })
-      .in("id", ids);
-
-    if (updateErr) {
-      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    for (const idBatch of chunkArray(ids, 150)) {
+      let { error: updateErr } = await supabaseAdmin
+        .from("pbh_phieu_bao_hanh")
+        .update(updatePayload)
+        .in("id", idBatch);
+      if (updateErr && /nguoi_in/.test(updateErr.message || "")) {
+        ({ error: updateErr } = await supabaseAdmin
+          .from("pbh_phieu_bao_hanh")
+          .update({ trang_thai })
+          .in("id", idBatch));
+      }
+      if (updateErr) {
+        return NextResponse.json({ error: updateErr.message }, { status: 500 });
+      }
     }
 
-    // Nếu chuyển sang 'da_in', báo Telegram 1 tin duy nhất
-    if (trang_thai === "da_in" && ticketsToUpdate && ticketsToUpdate.length > 0) {
-      const minSo = ticketsToUpdate[0].so_phieu;
-      const maxSo = ticketsToUpdate[ticketsToUpdate.length - 1].so_phieu;
+    // Cấp SỐ PHIẾU cho các phiếu chưa có số khi duyệt ('cho_in') hoặc đánh dấu 'da_in'
+    // -> tránh phiếu đã duyệt/đã in bị trống số phiếu (so_phieu = null).
+    if (trang_thai === "cho_in" || trang_thai === "da_in") {
+      try {
+        await supabaseAdmin.rpc("pbh_assign_so_phieu_missing", { p_ids: ids });
+      } catch {
+        /* RPC chưa có (migration 008 chưa chạy) */
+      }
+    }
 
-      let rangeText = `#${minSo}`;
-      if (minSo !== maxSo) rangeText = `từ #${minSo} đến #${maxSo}`;
+    // Nếu chuyển sang 'da_in', lấy lại dải số phiếu SAU khi cấp số để báo Telegram 1 tin duy nhất
+    if (trang_thai === "da_in") {
+      const nums: number[] = [];
+      for (const idBatch of chunkArray(ids, 150)) {
+        const { data: rows } = await supabaseAdmin
+          .from("pbh_phieu_bao_hanh")
+          .select("so_phieu")
+          .in("id", idBatch);
+        for (const r of rows || []) {
+          if (r.so_phieu != null) nums.push(Number(r.so_phieu));
+        }
+      }
+      nums.sort((a, b) => a - b);
+
+      let rangeText = "(chưa có số)";
+      if (nums.length > 0) {
+        const minSo = nums[0];
+        const maxSo = nums[nums.length - 1];
+        rangeText = minSo === maxSo ? `#${minSo}` : `từ #${minSo} đến #${maxSo}`;
+      }
 
       const tgMessage = `✅ <b>ĐÃ IN XONG HÀNG LOẠT</b>\n` +
         `-----------------------------------------\n` +
-        `• <b>Số lượng:</b> ${ticketsToUpdate.length} phiếu\n` +
+        `• <b>Số lượng:</b> ${ids.length} phiếu\n` +
         `• <b>Dải số:</b> ${rangeText}\n` +
         `• <b>Người in:</b> ${tgEscape(session.full_name)}\n\n` +
         `<i>Các phiếu trên đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;

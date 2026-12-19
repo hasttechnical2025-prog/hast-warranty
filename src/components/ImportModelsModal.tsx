@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { X, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
+import { splitDelimitedLine } from "@/lib/csv";
 
 interface ParsedModel {
   model_name: string;
@@ -29,7 +30,7 @@ function parseNum(s: string): number {
 }
 
 function splitLine(line: string): string[] {
-  return (line.includes("\t") ? line.split("\t") : line.split(",")).map((c) => c.trim());
+  return splitDelimitedLine(line);
 }
 
 function idxOf(cells: string[], ...keys: string[]): number {

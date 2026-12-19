@@ -4,16 +4,9 @@ import { removeVietnameseTones } from '@/lib/tiengViet';
 import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
 import { checkSerialItems, cleanSerial } from '@/lib/serial-check';
+import { chunkArray, generateSearchCode } from '@/lib/codes';
 
-// Helper to generate a random search code for QR
-function generateSearchCode(): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  let result = '';
-  for (let i = 0; i < 12; i++) {
-    result += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return result;
-}
+export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,21 +16,68 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const status = searchParams.get('status'); // 'cho_in' | 'da_in' | 'huy'
-    const query = searchParams.get('q'); // Search by serial or customer name
+    const idsParam = searchParams.get('ids'); // Lấy nhanh nhiều phiếu 1 lần (dùng cho In hàng loạt)
+    const isAsc = searchParams.get('order') === 'asc';
+
+    if (idsParam) {
+      const ids = Array.from(
+        new Set(
+          idsParam
+            .split(',')
+            .map((s) => Number(s.trim()))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        )
+      ).slice(0, 500);
+      if (ids.length === 0) return NextResponse.json([]);
+
+      const rows: any[] = [];
+      for (const batch of chunkArray(ids, 150)) {
+        const { data, error } = await supabaseAdmin
+          .from('pbh_phieu_bao_hanh')
+          .select('*')
+          .in('id', batch);
+        if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+        if (data) rows.push(...data);
+      }
+
+      if (isAsc) {
+        rows.sort((a, b) => (a.so_phieu ?? 0) - (b.so_phieu ?? 0) || a.id - b.id);
+      } else {
+        // Giữ nguyên thứ tự ids truyền vào
+        const idxMap = new Map(ids.map((id, idx) => [id, idx]));
+        rows.sort((a, b) => (idxMap.get(a.id) ?? 0) - (idxMap.get(b.id) ?? 0));
+      }
+      return NextResponse.json(rows);
+    }
+
+    const status = searchParams.get('status'); // 'cho_duyet' | 'cho_in' | 'da_in' | 'huy'
+    const excludeStatus = searchParams.get('exclude_status'); // vd: 'huy' (cho In theo khoảng)
+    const query = searchParams.get('q'); // Search by serial (kể cả phiếu nhiều máy), customer name, so_phieu
     const startSoPhieu = searchParams.get('start_so_phieu');
     const endSoPhieu = searchParams.get('end_so_phieu');
+    const paged = searchParams.get('paged') === '1';
+    const limitParam = searchParams.get('limit');
 
     let dbQuery = supabaseAdmin
       .from('pbh_phieu_bao_hanh')
-      .select('*');
+      .select('*', paged ? { count: 'exact' } : undefined);
 
     if (status) {
       dbQuery = dbQuery.eq('trang_thai', status);
     }
 
+    if (excludeStatus) {
+      dbQuery = dbQuery.neq('trang_thai', excludeStatus);
+    }
+
     if (startSoPhieu && endSoPhieu) {
-      dbQuery = dbQuery.gte('so_phieu', Number(startSoPhieu)).lte('so_phieu', Number(endSoPhieu));
+      const a = Number(startSoPhieu);
+      const b = Number(endSoPhieu);
+      if (Number.isFinite(a) && Number.isFinite(b)) {
+        const lo = Math.min(a, b);
+        const hi = Math.max(a, b);
+        dbQuery = dbQuery.not('so_phieu', 'is', null).gte('so_phieu', lo).lte('so_phieu', hi);
+      }
     }
 
     if (query) {
@@ -47,12 +87,52 @@ export async function GET(request: NextRequest) {
       if (safe) {
         const parts = [`serial.ilike.%${safe}%`, `ten_khach_hang.ilike.%${safe}%`];
         if (/^\d+$/.test(safe)) parts.push(`so_phieu.eq.${safe}`); // tìm theo số phiếu (khớp đúng)
+
+        // Tìm thêm trong bảng serial con (phiếu nhiều máy)
+        const serialSafe = cleanSerial(safe);
+        if (serialSafe.length >= 2) {
+          try {
+            const { data: childMatches } = await supabaseAdmin
+              .from('pbh_phieu_serial')
+              .select('phieu_id')
+              .ilike('serial', `%${serialSafe}%`)
+              .limit(100);
+            const matchIds = Array.from(new Set((childMatches || []).map((c: any) => Number(c.phieu_id)).filter(Boolean)));
+            if (matchIds.length > 0) {
+              parts.push(`id.in.(${matchIds.join(',')})`);
+            }
+          } catch {
+            /* bảng serial con chưa migrate -> bỏ qua */
+          }
+        }
+
         dbQuery = dbQuery.or(parts.join(','));
       }
     }
 
-    // Return newest first
-    const { data, error } = await dbQuery.order('so_phieu', { ascending: false });
+    // Sắp xếp ổn định: theo so_phieu trước (đẩy null xuống cuối), sau đó theo id (phục vụ tab cho_duyet có so_phieu = null)
+    dbQuery = dbQuery
+      .order('so_phieu', { ascending: isAsc, nullsFirst: false })
+      .order('id', { ascending: isAsc });
+
+    if (paged) {
+      const page = Math.max(1, Math.floor(Number(searchParams.get('page') || 1)) || 1);
+      const pageSize = Math.min(200, Math.max(1, Math.floor(Number(searchParams.get('pageSize') || 100)) || 100));
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+      const { data, error, count } = await dbQuery.range(from, to);
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ items: data || [], total: count ?? (data?.length || 0), page, pageSize });
+    }
+
+    if (limitParam) {
+      const lim = Math.min(1000, Math.max(1, Math.floor(Number(limitParam)) || 1));
+      dbQuery = dbQuery.limit(lim);
+    }
+
+    const { data, error } = await dbQuery;
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

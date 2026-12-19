@@ -38,11 +38,12 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
   const [loaiSanPham, setLoaiSanPham] = useState("");
   const [hangSx, setHangSx] = useState("");
   const [cauHinh, setCauHinh] = useState("");
+  const [soMay, setSoMay] = useState(1);
   const [serial, setSerial] = useState("");
   const [diaDiemBaoHanh, setDiaDiemBaoHanh] = useState("Tại khách hàng");
   const [soBanChup, setSoBanChup] = useState("");
   const [soThang, setSoThang] = useState("");
-  const [dupWarn, setDupWarn] = useState<{ so_phieu: number | null } | null>(null);
+  const [dupWarn, setDupWarn] = useState<{ so_phieu: number | null; ten_khach_hang: string | null } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -64,6 +65,7 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
           setLoaiSanPham(t.loai_san_pham || "");
           setHangSx(t.hang_sx || "");
           setCauHinh(t.cau_hinh || "");
+          setSoMay(Number(t.so_may) > 1 ? Number(t.so_may) : 1);
           setSerial(t.serial || "");
           setDiaDiemBaoHanh(t.dia_diem_bao_hanh || "Tại khách hàng");
           setSoBanChup(t.so_ban_chup > 0 ? String(t.so_ban_chup) : "");
@@ -93,6 +95,10 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
 
   // Cảnh báo serial trùng khi sửa (bỏ qua chính phiếu này). Debounce theo serial/model/hãng.
   useEffect(() => {
+    if (soMay > 1) {
+      setDupWarn(null);
+      return;
+    }
     const s = serial.trim();
     if (!s) {
       setDupWarn(null);
@@ -110,12 +116,12 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
         .then((r) => r.json())
         .then((d) => {
           const res = d?.results?.[0];
-          setDupWarn(res?.duplicate ? { so_phieu: res.so_phieu ?? null } : null);
+          setDupWarn(res?.duplicate ? { so_phieu: res.so_phieu ?? null, ten_khach_hang: res.ten_khach_hang ?? null } : null);
         })
         .catch(() => setDupWarn(null));
     }, 400);
     return () => clearTimeout(t);
-  }, [serial, selectedModel, modelQuery, hangSx, ticketId]);
+  }, [soMay, serial, selectedModel, modelQuery, hangSx, ticketId]);
 
   const isNewModel = selectedModel === "__new__";
   const modelQ = modelQuery.trim().toLowerCase();
@@ -160,23 +166,25 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
     setSaving(true);
     setErrorMsg("");
     try {
+      const payload: Record<string, any> = {
+        ngay_mua: ngayMua,
+        nguoi_dang_ky: nguoiDangKy,
+        ten_khach_hang: tenKhachHang,
+        dia_chi: diaChi,
+        model_name: isNewModel ? modelQuery.trim() : selectedModel,
+        loai_san_pham: loaiSanPham,
+        hang_sx: hangSx,
+        cau_hinh: cauHinh,
+        dia_diem_bao_hanh: diaDiemBaoHanh,
+        so_ban_chup: soBanChup,
+        so_thang: soThang,
+      };
+      if (soMay <= 1) payload.serial = serial;
+
       const res = await fetch(`/api/tickets/${ticketId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ngay_mua: ngayMua,
-          nguoi_dang_ky: nguoiDangKy,
-          ten_khach_hang: tenKhachHang,
-          dia_chi: diaChi,
-          model_name: isNewModel ? modelQuery.trim() : selectedModel,
-          loai_san_pham: loaiSanPham,
-          hang_sx: hangSx,
-          cau_hinh: cauHinh,
-          serial,
-          dia_diem_bao_hanh: diaDiemBaoHanh,
-          so_ban_chup: soBanChup,
-          so_thang: soThang,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Lưu thất bại.");
@@ -333,16 +341,31 @@ export function EditTicketModal({ ticketId, onClose, onSaved }: EditTicketModalP
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-sm font-medium text-slate-700">Số serial</label>
-                  <input
-                    value={serial}
-                    onChange={(e) => setSerial(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())}
-                    className={`${inputCls} font-mono ${dupWarn ? "border-red-400 focus:ring-red-400" : ""}`}
-                    placeholder="Ví dụ: 600186"
-                  />
-                  {dupWarn && (
-                    <p className="mt-1 text-xs font-medium text-red-600">
-                      Serial này đã có phiếu{dupWarn.so_phieu ? ` #${dupWarn.so_phieu}` : ""} khác — không thể lưu trùng.
-                    </p>
+                  {soMay > 1 ? (
+                    <div className={`${roCls} flex items-center justify-between gap-2`}>
+                      <span>Theo DS đính kèm ({soMay} máy)</span>
+                      <a
+                        href={`/admin/phu-luc/${ticketId}`}
+                        className="text-xs font-semibold text-brand-600 hover:underline"
+                      >
+                        Xem phụ lục
+                      </a>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        value={serial}
+                        onChange={(e) => setSerial(e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase())}
+                        className={`${inputCls} font-mono ${dupWarn ? "border-red-400 focus:ring-red-400" : ""}`}
+                        placeholder="Ví dụ: 600186"
+                      />
+                      {dupWarn && (
+                        <p className="mt-1 text-xs font-medium text-red-600">
+                          Serial này đã có phiếu{dupWarn.so_phieu ? ` #${dupWarn.so_phieu}` : ""}
+                          {dupWarn.ten_khach_hang ? ` của ${dupWarn.ten_khach_hang}` : ""} — không thể lưu trùng.
+                        </p>
+                      )}
+                    </>
                   )}
                 </div>
                 <div>

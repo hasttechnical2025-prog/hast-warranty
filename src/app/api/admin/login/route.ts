@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "crypto";
 import { supabaseAdmin } from "@/lib/supabase";
 import { verifyPassword, hashPassword } from "@/lib/password";
 import { setSessionCookie, BOOTSTRAP_ADMIN_ID, type Role } from "@/lib/session";
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,12 +42,13 @@ export async function POST(request: NextRequest) {
 
     // 2) Master fallback: ADMIN_PASSWORD -> admin (khởi tạo admin đầu tiên / phòng khi quên)
     const master = process.env.ADMIN_PASSWORD;
-    if (master && password === master) {
+    if (master && typeof password === "string" && safeEqual(password, master)) {
       try {
         const { data: adminUser, error } = await supabaseAdmin
           .from("pbh_users")
           .select("id, full_name")
           .eq("role", "admin")
+          .eq("is_active", true)
           .limit(1)
           .maybeSingle();
         if (!error) {
@@ -48,26 +56,33 @@ export async function POST(request: NextRequest) {
             await setSessionCookie({ id: adminUser.id, full_name: adminUser.full_name, role: "admin" });
             return NextResponse.json({ role: "admin", full_name: adminUser.full_name });
           }
-          // Chưa có admin -> tạo tài khoản admin đầu tiên
-          const { data: created } = await supabaseAdmin
+          // Kiểm tra xem có admin nào bị khoá không — nếu có thì dùng bootstrap (id=0) để cứu hộ, không tạo trùng
+          const { count: anyAdminCount } = await supabaseAdmin
             .from("pbh_users")
-            .insert({
-              username: (username && String(username).trim()) || "admin",
-              full_name: "Quản trị viên",
-              role: "admin",
-              password: hashPassword(master),
-            })
-            .select("id, full_name")
-            .single();
-          if (created) {
-            await setSessionCookie({ id: created.id, full_name: created.full_name, role: "admin" });
-            return NextResponse.json({ role: "admin", full_name: created.full_name });
+            .select("id", { count: "exact", head: true })
+            .eq("role", "admin");
+          if ((anyAdminCount ?? 0) === 0) {
+            // Chưa có admin -> tạo tài khoản admin đầu tiên
+            const { data: created } = await supabaseAdmin
+              .from("pbh_users")
+              .insert({
+                username: (username && String(username).trim()) || "admin",
+                full_name: "Quản trị viên",
+                role: "admin",
+                password: hashPassword(master),
+              })
+              .select("id, full_name")
+              .single();
+            if (created) {
+              await setSessionCookie({ id: created.id, full_name: created.full_name, role: "admin" });
+              return NextResponse.json({ role: "admin", full_name: created.full_name });
+            }
           }
         }
       } catch {
         /* bảng chưa migrate */
       }
-      // Bảng users chưa tồn tại -> admin bootstrap (id = 0)
+      // Bảng users chưa tồn tại hoặc mọi admin trong DB đều đang bị khoá -> admin bootstrap (id = 0)
       await setSessionCookie({ id: BOOTSTRAP_ADMIN_ID, full_name: "Quản trị viên", role: "admin" });
       return NextResponse.json({ role: "admin", full_name: "Quản trị viên" });
     }

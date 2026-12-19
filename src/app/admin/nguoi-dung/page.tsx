@@ -105,11 +105,18 @@ export default function NguoiDungPage() {
   }
 
   async function toggleActive(u: User) {
-    await fetch("/api/users", {
+    setErr("");
+    setMsg("");
+    const res = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: u.id, full_name: u.full_name, role: u.role, username: u.username, is_active: !u.is_active }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      setErr(data.error || "Không thể cập nhật trạng thái tài khoản.");
+      return;
+    }
     load();
   }
 

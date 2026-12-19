@@ -3,9 +3,11 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet, Ban, Trash2 } from "lucide-react";
+import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet, Ban, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { EditTicketModal } from "@/components/EditTicketModal";
 import { ImportTicketsModal } from "@/components/ImportTicketsModal";
+
+const PAGE_SIZE = 100;
 
 const STAT_CARDS = [
   { key: null as string | null, label: "Tổng phiếu", icon: ClipboardList, tint: "bg-brand-50 text-brand-600", field: "total" as const },
@@ -42,19 +44,24 @@ export default function AdminDashboardPage() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [rangeStart, setRangeStart] = useState("");
   const [rangeEnd, setRangeEnd] = useState("");
+  const [page, setPage] = useState<number>(1);
+  const [totalItems, setTotalItems] = useState<number>(0);
 
   const handlePrintRange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rangeStart || !rangeEnd) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/tickets?start_so_phieu=${rangeStart}&end_so_phieu=${rangeEnd}`);
+      // Lọc bỏ phiếu đã huỷ và sắp xếp tăng dần theo số phiếu để in đúng thứ tự giấy
+      const res = await fetch(
+        `/api/tickets?start_so_phieu=${encodeURIComponent(rangeStart)}&end_so_phieu=${encodeURIComponent(rangeEnd)}&exclude_status=huy&order=asc`
+      );
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
         const ids = data.map((d: any) => d.id).join(",");
         router.push(`/admin/in-lo?ids=${ids}`);
       } else {
-        alert("Không tìm thấy phiếu nào trong khoảng này.");
+        alert("Không tìm thấy phiếu hợp lệ nào trong khoảng này.");
         setLoading(false);
       }
     } catch {
@@ -63,21 +70,52 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const selectedTickets = tickets.filter((t) => selectedIds.includes(t.id));
+  const selectedPendingIds = selectedTickets.filter((t) => t.trang_thai === "cho_duyet").map((t) => t.id);
+  const selectedPrintableIds = selectedTickets
+    .filter((t) => t.trang_thai === "cho_in" || t.trang_thai === "da_in")
+    .map((t) => t.id);
+  const selectedToMarkPrintedIds = selectedTickets.filter((t) => t.trang_thai === "cho_in").map((t) => t.id);
+
   const handlePrintSelected = () => {
-    if (selectedIds.length > 0) {
-      router.push(`/admin/in-lo?ids=${selectedIds.join(",")}`);
+    if (selectedPrintableIds.length > 0) {
+      router.push(`/admin/in-lo?ids=${selectedPrintableIds.join(",")}`);
     }
   };
 
-  const handleMarkSelectedPrinted = async () => {
-    if (selectedIds.length === 0) return;
-    if (!window.confirm(`Đánh dấu ${selectedIds.length} phiếu đã in?`)) return;
+  const handleApproveSelected = async () => {
+    if (selectedPendingIds.length === 0) return;
+    if (!window.confirm(`Duyệt và cấp số phiếu cho ${selectedPendingIds.length} yêu cầu đã chọn?`)) return;
     setLoading(true);
     try {
       const res = await fetch("/api/tickets/bulk", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedIds, trang_thai: "da_in" }),
+        body: JSON.stringify({ ids: selectedPendingIds, trang_thai: "cho_in" }),
+      });
+      if (res.ok) {
+        setSelectedIds([]);
+        fetchTickets();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || "Duyệt hàng loạt thất bại.");
+        setLoading(false);
+      }
+    } catch {
+      alert("Không kết nối được server.");
+      setLoading(false);
+    }
+  };
+
+  const handleMarkSelectedPrinted = async () => {
+    if (selectedToMarkPrintedIds.length === 0) return;
+    if (!window.confirm(`Đánh dấu ${selectedToMarkPrintedIds.length} phiếu đã in?`)) return;
+    setLoading(true);
+    try {
+      const res = await fetch("/api/tickets/bulk", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedToMarkPrintedIds, trang_thai: "da_in" }),
       });
       if (res.ok) {
         setSelectedIds([]);
@@ -101,15 +139,22 @@ export default function AdminDashboardPage() {
     fetchCounts();
   }, []);
 
-  const fetchTickets = () => {
+  const fetchTickets = (targetPage = page) => {
     setLoading(true);
     const q = search.trim();
     // Có từ khoá -> tìm trên MỌI trạng thái; không -> lọc theo thẻ đang chọn.
-    const url = q ? `/api/tickets?q=${encodeURIComponent(q)}` : `/api/tickets?status=${filter}`;
+    const base = q ? `/api/tickets?q=${encodeURIComponent(q)}` : `/api/tickets?status=${filter}`;
+    const url = `${base}&paged=1&page=${targetPage}&pageSize=${PAGE_SIZE}`;
     fetch(url)
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setTickets(data);
+        if (data && Array.isArray(data.items)) {
+          setTickets(data.items);
+          setTotalItems(Number(data.total) || 0);
+        } else if (Array.isArray(data)) {
+          setTickets(data);
+          setTotalItems(data.length);
+        }
         setLoading(false);
       })
       .catch((err) => {
@@ -119,13 +164,18 @@ export default function AdminDashboardPage() {
     fetchCounts();
   };
 
+  // Đổi bộ lọc hoặc từ khoá -> quay về trang 1
+  useEffect(() => {
+    setPage(1);
+  }, [filter, search]);
+
   // Tìm TRỰC TIẾP khi gõ (debounce) — không cần nhấn Enter (dự án chặn Enter submit).
   useEffect(() => {
-    setSelectedIds([]); // Clear selection when filter or search changes
-    const t = setTimeout(fetchTickets, 250);
+    setSelectedIds([]); // Clear selection when filter, search, or page changes
+    const t = setTimeout(() => fetchTickets(page), 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, search]);
+  }, [filter, search, page]);
 
   const changeStatus = async (id: number, trang_thai: string) => {
     setBusyId(id);
@@ -422,20 +472,33 @@ export default function AdminDashboardPage() {
             </button>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={handlePrintSelected}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
-            >
-              <Printer className="h-4 w-4" />
-              In hàng loạt ({selectedIds.length})
-            </button>
-            <button
-              onClick={handleMarkSelectedPrinted}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
-            >
-              <CheckCircle className="h-4 w-4" />
-              Duyệt đã in ({selectedIds.length})
-            </button>
+            {selectedPendingIds.length > 0 && (
+              <button
+                onClick={handleApproveSelected}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
+              >
+                <CheckCheck className="h-4 w-4" />
+                Duyệt &amp; cấp số ({selectedPendingIds.length})
+              </button>
+            )}
+            {selectedPrintableIds.length > 0 && (
+              <button
+                onClick={handlePrintSelected}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
+              >
+                <Printer className="h-4 w-4" />
+                In hàng loạt ({selectedPrintableIds.length})
+              </button>
+            )}
+            {selectedToMarkPrintedIds.length > 0 && (
+              <button
+                onClick={handleMarkSelectedPrinted}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 text-sm font-bold shadow-sm transition cursor-pointer"
+              >
+                <CheckCircle className="h-4 w-4" />
+                Đánh dấu đã in ({selectedToMarkPrintedIds.length})
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -592,6 +655,34 @@ export default function AdminDashboardPage() {
             </ul>
           )}
         </div>
+
+        {/* Phân trang (hiện khi tổng số phiếu vượt quá 1 trang) */}
+        {totalItems > PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <span>
+              Hiển thị <b>{(page - 1) * PAGE_SIZE + 1}</b>–<b>{Math.min(page * PAGE_SIZE, totalItems)}</b> / <b>{totalItems}</b> phiếu
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1 || loading}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" /> Trước
+              </button>
+              <span className="px-2 text-xs font-semibold text-slate-700">
+                Trang {page} / {Math.ceil(totalItems / PAGE_SIZE)}
+              </span>
+              <button
+                onClick={() => setPage((p) => Math.min(Math.ceil(totalItems / PAGE_SIZE), p + 1))}
+                disabled={page >= Math.ceil(totalItems / PAGE_SIZE) || loading}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                Sau <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {editId !== null && (

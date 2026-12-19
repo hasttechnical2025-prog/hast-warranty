@@ -1,22 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isAdminAuthenticated } from "@/lib/auth";
-import { DEFAULT_SETTINGS, mergeSettings } from "@/lib/settings";
+import { requireRole } from "@/lib/session";
+import { DEFAULT_SETTINGS, mergeSettings, type AppSettings } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-// GET: công khai (Header & trang đăng ký cần đọc). Fallback về mặc định nếu chưa migrate.
-export async function GET() {
+// Bản công khai: ẩn ảnh chữ ký scan & letterhead nội bộ (chỉ trả khi có ?full=1 và là manager/admin).
+function toPublicSettings(s: AppSettings): AppSettings {
+  return {
+    ...s,
+    letterhead_data_url: "",
+    signature_data_url: "",
+    signature_enabled: false,
+  };
+}
+
+// GET: công khai cho Header & trang đăng ký. Truyền ?full=1 (yêu cầu manager/admin) để lấy thêm chữ ký & letterhead.
+export async function GET(request: NextRequest) {
   try {
+    const wantFull = request.nextUrl.searchParams.get("full") === "1";
+    const canSeePrivate = wantFull && (await requireRole("manager", "admin")) !== null;
+
     const { data, error } = await supabaseAdmin
       .from("pbh_app_settings")
       .select("data")
       .eq("id", 1)
       .single();
-    if (error) return NextResponse.json(DEFAULT_SETTINGS);
-    return NextResponse.json(mergeSettings(data?.data));
+    const merged = error ? DEFAULT_SETTINGS : mergeSettings(data?.data);
+    return NextResponse.json(canSeePrivate ? merged : toPublicSettings(merged));
   } catch {
-    return NextResponse.json(DEFAULT_SETTINGS);
+    return NextResponse.json(toPublicSettings(DEFAULT_SETTINGS));
   }
 }
 

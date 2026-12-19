@@ -5,6 +5,7 @@ import Link from "next/link";
 import { DateField } from "@/components/DateField";
 import { UserCheck, Plus, Trash2, ClipboardPaste, Layers, Printer, CircleCheck, AlertTriangle, ArrowLeft, FileSpreadsheet } from "lucide-react";
 import { ImportSalesTicketsModal } from "@/components/ImportSalesTicketsModal";
+import { splitDelimitedLine } from "@/lib/csv";
 
 interface Model {
   id: number;
@@ -96,7 +97,7 @@ export default function BulkRegisterPage() {
   function applyPaste() {
     const lines = pasteText.split(/\r?\n/).filter((l) => l.trim() !== "");
     if (!lines.length) return;
-    const split = (l: string) => (l.includes("\t") ? l.split("\t") : l.split(",")).map((c) => c.trim());
+    const split = (l: string) => splitDelimitedLine(l);
     const first = split(lines[0]).map((c) => c.toLowerCase());
     const hasHeader = first.some((c) => c.includes("model") || c.includes("serial")) && !/^\s*\S+\d/.test(lines[0]);
     const parsed: Row[] = [];

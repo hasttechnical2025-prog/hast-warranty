@@ -33,7 +33,7 @@ export default function InLoPage() {
       if (Array.isArray(d) && d.length) setProfiles(d);
     }).catch(() => {});
 
-    fetch("/api/settings").then((r) => r.json()).then((d) => {
+    fetch("/api/settings?full=1").then((r) => r.json()).then((d) => {
       if (d && !d.error) {
         setSettings(d);
         setShowSig(!!d.signature_enabled && !!d.signature_data_url);
@@ -44,9 +44,10 @@ export default function InLoPage() {
       setLoading(false);
       return;
     }
-    Promise.all(ids.map((id) => fetch(`/api/tickets/${id}`).then((r) => r.json())))
+    fetch(`/api/tickets?ids=${encodeURIComponent(ids.join(","))}&order=asc`)
+      .then((r) => r.json())
       .then((list) => {
-        setTickets(list.filter((t) => t && !t.error));
+        setTickets(Array.isArray(list) ? list.filter((t) => t && !t.error) : []);
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -157,7 +158,7 @@ export default function InLoPage() {
       </div>
 
       {/* Các phôi */}
-      <div className="flex-1 overflow-auto p-6 flex flex-col items-center gap-6 no-print-bg">
+      <div className="batch-print-wrap flex-1 overflow-auto p-6 flex flex-col items-center gap-6 no-print-bg">
         {tickets.map((t) => (
           <div key={t.id} className="batch-sheet shadow-2xl">
             <WarrantySheet
@@ -188,7 +189,20 @@ export default function InLoPage() {
             padding: 0 !important;
             background: white !important;
           }
+          .batch-print-wrap {
+            display: block !important;
+            overflow: visible !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            gap: 0 !important;
+            background: white !important;
+            background-image: none !important;
+          }
           .batch-sheet {
+            width: 210mm !important;
+            height: 148mm !important;
+            margin: 0 !important;
+            padding: 0 !important;
             box-shadow: none !important;
             page-break-after: always;
             break-after: page;

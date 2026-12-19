@@ -10,6 +10,8 @@ function genToken(): string {
   return crypto.randomBytes(24).toString("base64url");
 }
 
+const USER_PUBLIC_COLS = "id, username, full_name, role, is_active, login_token, created_at";
+
 // GET: danh sách người dùng (chỉ admin).
 export async function GET() {
   if (!(await requireRole("admin"))) {
@@ -17,7 +19,7 @@ export async function GET() {
   }
   const { data, error } = await supabaseAdmin
     .from("pbh_users")
-    .select("id, username, full_name, role, is_active, login_token, created_at")
+    .select(USER_PUBLIC_COLS)
     .order("created_at", { ascending: true });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
@@ -56,14 +58,42 @@ export async function POST(request: NextRequest) {
 
     let result;
     if (id) {
-      result = await supabaseAdmin.from("pbh_users").update(payload).eq("id", id).select().single();
+      // Không cho khoá hoặc hạ quyền admin đang hoạt động cuối cùng
+      const { data: current } = await supabaseAdmin
+        .from("pbh_users")
+        .select("role, is_active")
+        .eq("id", id)
+        .maybeSingle();
+      const willLoseActiveAdmin =
+        current?.role === "admin" &&
+        current?.is_active !== false &&
+        (role !== "admin" || payload.is_active === false);
+      if (willLoseActiveAdmin) {
+        const { count } = await supabaseAdmin
+          .from("pbh_users")
+          .select("id", { count: "exact", head: true })
+          .eq("role", "admin")
+          .eq("is_active", true);
+        if ((count ?? 0) <= 1) {
+          return NextResponse.json(
+            { error: "Không thể khoá hoặc hạ quyền admin hoạt động cuối cùng." },
+            { status: 400 }
+          );
+        }
+      }
+      result = await supabaseAdmin
+        .from("pbh_users")
+        .update(payload)
+        .eq("id", id)
+        .select(USER_PUBLIC_COLS)
+        .single();
     } else {
       if (role !== "guest") {
         if (!payload.username) return NextResponse.json({ error: "Vai trò này cần tên đăng nhập" }, { status: 400 });
         if (!payload.password) return NextResponse.json({ error: "Vai trò này cần mật khẩu" }, { status: 400 });
       }
       if (role === "guest" && !payload.login_token) payload.login_token = genToken();
-      result = await supabaseAdmin.from("pbh_users").insert(payload).select().single();
+      result = await supabaseAdmin.from("pbh_users").insert(payload).select(USER_PUBLIC_COLS).single();
     }
 
     if (result.error) {

@@ -48,7 +48,7 @@ export function MobileTabBar() {
   return (
     <>
       {/* Chừa chỗ để nội dung không bị thanh cố định che */}
-      <div className="h-16 md:hidden" aria-hidden />
+      <div className="no-print h-16 md:hidden" aria-hidden />
       <nav className="no-print fixed inset-x-0 bottom-0 z-40 flex border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_8px_rgba(0,0,0,0.04)] md:hidden">
         <Link href="/" className={item(regActive)} aria-current={regActive ? "page" : undefined}>
           {regActive && <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-brand-600" aria-hidden />}

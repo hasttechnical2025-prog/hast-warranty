@@ -52,7 +52,7 @@ export default function PrintTicketPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/settings")
+    fetch("/api/settings?full=1")
       .then((res) => res.json())
       .then((data) => {
         if (data && !data.error) {

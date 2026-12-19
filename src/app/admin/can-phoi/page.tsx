@@ -45,14 +45,14 @@ export default function CanPhoiPage() {
         if (Array.isArray(d) && d.length) setProfiles(d);
       })
       .catch(() => {});
-    fetch("/api/settings")
+    fetch("/api/settings?full=1")
       .then((r) => r.json())
       .then((d) => {
         if (d && !d.error) setSettings(d);
       })
       .catch(() => {});
     // lấy 1 phiếu thật làm mẫu (nếu có)
-    fetch("/api/tickets")
+    fetch("/api/tickets?limit=1")
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d) && d.length) setSample(d[0]);

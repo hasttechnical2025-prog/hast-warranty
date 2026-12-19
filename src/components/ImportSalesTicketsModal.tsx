@@ -2,6 +2,7 @@
 
 import React, { useMemo, useRef, useState, useEffect } from "react";
 import { X, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle, Info } from "lucide-react";
+import { splitDelimitedLine } from "@/lib/csv";
 
 interface ParsedTicket {
   ngay_mua: string; // YYYY-MM-DD | ""
@@ -20,7 +21,7 @@ interface Props {
 }
 
 function splitLine(line: string): string[] {
-  return (line.includes("\t") ? line.split("\t") : line.split(",")).map((c) => c.trim());
+  return splitDelimitedLine(line);
 }
 
 function idxOf(cells: string[], ...keys: string[]): number {
@@ -271,7 +272,7 @@ export function ImportSalesTicketsModal({ onClose, onImported }: Props) {
                           <td className="px-3 py-1.5 font-mono">{r.serial || "—"}</td>
                           <td className="px-3 py-1.5">{r.ngay_mua || "—"}</td>
                           <td className="px-3 py-1.5 text-slate-500">
-                            {r.so_ban_chup ? `${r.so_ban_chup} tr` : "mặc định"} / {r.so_thang ? `${r.so_thang} thg` : "mặc định"}
+                            {r.so_ban_chup ? `${Number(r.so_ban_chup).toLocaleString("vi-VN")} bản` : "mặc định"} / {r.so_thang ? `${r.so_thang} thg` : "mặc định"}
                           </td>
                         </tr>
                       ))}
