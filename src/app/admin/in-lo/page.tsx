@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Printer, ArrowLeft, Eye, EyeOff, Check, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
+import { MarkPrintedModal } from "@/components/MarkPrintedModal";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
@@ -11,6 +12,7 @@ interface Ticket extends TicketLike {
   id: number;
   trang_thai: string;
   ma_tra_cuu: string;
+  nguoi_dang_ky?: string | null;
 }
 
 export default function InLoPage() {
@@ -19,7 +21,7 @@ export default function InLoPage() {
   const [profileKey, setProfileKey] = useState("nua_tren");
   const [showBg, setShowBg] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [marking, setMarking] = useState(false);
+  const [showMarkModal, setShowMarkModal] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [showSig, setShowSig] = useState(false);
 
@@ -56,30 +58,41 @@ export default function InLoPage() {
   const profile = profiles.find((p) => p.profile_key === profileKey) || profiles[0];
   const origin = typeof window !== "undefined" ? window.location.origin : "";
 
-  async function markAllPrinted() {
-    const unprintedIds = tickets.filter((t) => t.trang_thai !== "da_in").map((t) => t.id);
-    if (unprintedIds.length === 0) {
+  const unprintedTickets = tickets.filter((t) => t.trang_thai !== "da_in");
+
+  function openMarkModal() {
+    if (unprintedTickets.length === 0) {
       alert("Tất cả phiếu đã ở trạng thái đã in.");
       return;
     }
+    setShowMarkModal(true);
+  }
 
-    setMarking(true);
-    try {
-      const res = await fetch("/api/tickets/bulk", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: unprintedIds, trang_thai: "da_in" }),
-      });
-      if (res.ok) {
-        setTickets((prev) => prev.map((t) => ({ ...t, trang_thai: "da_in" })));
-      } else {
-        const err = await res.json();
-        alert(err.error || "Gặp lỗi khi cập nhật.");
-      }
-    } catch {
-      alert("Không kết nối được server.");
-    } finally {
-      setMarking(false);
+  async function confirmMarkAllPrinted(notifyTargets: string[], notifyNote: string) {
+    const unprintedIds = unprintedTickets.map((t) => t.id);
+    if (unprintedIds.length === 0) {
+      setShowMarkModal(false);
+      return;
+    }
+    const res = await fetch("/api/tickets/bulk", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ids: unprintedIds,
+        trang_thai: "da_in",
+        notify_targets: notifyTargets,
+        notify_note: notifyNote,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Gặp lỗi khi cập nhật.");
+    }
+    setTickets((prev) => prev.map((t) => ({ ...t, trang_thai: "da_in" })));
+    setShowMarkModal(false);
+    if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
+      alert(`Đã đánh dấu Đã in ${unprintedIds.length} phiếu, nhưng không gửi được Telegram cho:\n- ${names}`);
     }
   }
 
@@ -148,11 +161,10 @@ export default function InLoPage() {
             <Printer className="h-4 w-4" /> In tất cả (Ctrl+P)
           </button>
           <button
-            onClick={markAllPrinted}
-            disabled={marking}
-            className="flex items-center gap-1.5 rounded bg-amber-500 px-4 py-2 text-sm font-semibold hover:bg-amber-600 disabled:opacity-50"
+            onClick={openMarkModal}
+            className="flex items-center gap-1.5 rounded bg-amber-500 px-4 py-2 text-sm font-semibold hover:bg-amber-600"
           >
-            <Check className="h-4 w-4" /> {marking ? "..." : "Đã in tất cả"}
+            <Check className="h-4 w-4" /> Đã in tất cả
           </button>
         </div>
       </div>
@@ -173,6 +185,20 @@ export default function InLoPage() {
           </div>
         ))}
       </div>
+
+      {showMarkModal && (
+        <MarkPrintedModal
+          title={`Xác nhận đã in ${unprintedTickets.length} phiếu`}
+          subtitle={
+            unprintedTickets.length === 1
+              ? `#${unprintedTickets[0].so_phieu} · ${unprintedTickets[0].ten_khach_hang}`
+              : `${Array.from(new Set(unprintedTickets.map((t) => t.ten_khach_hang))).slice(0, 2).join(", ")}`
+          }
+          suggestedNames={unprintedTickets.map((t) => t.nguoi_dang_ky)}
+          onClose={() => setShowMarkModal(false)}
+          onConfirm={confirmMarkAllPrinted}
+        />
+      )}
 
       <style jsx global>{`
         @media print {

@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Printer, Check, ArrowLeft, Eye, EyeOff, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
+import { MarkPrintedModal } from "@/components/MarkPrintedModal";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
@@ -12,6 +13,7 @@ interface Ticket extends TicketLike {
   id: number;
   trang_thai: string;
   ma_tra_cuu: string;
+  nguoi_dang_ky?: string | null;
 }
 
 export default function PrintTicketPage() {
@@ -24,7 +26,7 @@ export default function PrintTicketPage() {
   const [profileKey, setProfileKey] = useState<string>("nua_tren");
   const [loading, setLoading] = useState<boolean>(true);
   const [showBg, setShowBg] = useState<boolean>(true);
-  const [markingDone, setMarkingDone] = useState<boolean>(false);
+  const [showMarkModal, setShowMarkModal] = useState<boolean>(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [showSig, setShowSig] = useState<boolean>(false);
 
@@ -84,24 +86,26 @@ export default function PrintTicketPage() {
 
   const handlePrint = () => window.print();
 
-  const handleMarkPrinted = async () => {
-    setMarkingDone(true);
-    try {
-      const res = await fetch(`/api/tickets/${ticket.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trang_thai: "da_in" }),
-      });
-      if (res.ok) {
-        router.push("/admin");
-      } else {
-        alert("Lỗi khi cập nhật trạng thái đã in.");
-      }
-    } catch (e) {
-      alert("Không kết nối được server.");
-    } finally {
-      setMarkingDone(false);
+  const handleConfirmPrinted = async (notifyTargets: string[], notifyNote: string) => {
+    const res = await fetch(`/api/tickets/${ticket.id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        trang_thai: "da_in",
+        notify_targets: notifyTargets,
+        notify_note: notifyNote,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Lỗi khi cập nhật trạng thái đã in.");
     }
+    if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
+      alert(`Đã đánh dấu Đã in, nhưng không gửi được Telegram cho:\n- ${names}`);
+    }
+    setShowMarkModal(false);
+    router.push("/admin");
   };
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://hast-warranty.vercel.app";
@@ -192,12 +196,11 @@ export default function PrintTicketPage() {
 
           {ticket.trang_thai !== "da_in" && (
             <button
-              onClick={handleMarkPrinted}
-              disabled={markingDone}
-              className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white rounded text-sm font-semibold transition shadow-sm disabled:opacity-50"
+              onClick={() => setShowMarkModal(true)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white rounded text-sm font-semibold transition shadow-sm"
             >
               <Check className="h-4 w-4" />
-              <span>{markingDone ? "Đang xử lý..." : "Xác nhận đã in"}</span>
+              <span>Xác nhận đã in</span>
             </button>
           )}
         </div>
@@ -216,6 +219,16 @@ export default function PrintTicketPage() {
           />
         </div>
       </div>
+
+      {showMarkModal && (
+        <MarkPrintedModal
+          title={`Xác nhận đã in phiếu #${ticket.so_phieu}`}
+          subtitle={`${ticket.ten_khach_hang} · ${ticket.model_name}`}
+          suggestedNames={[ticket.nguoi_dang_ky]}
+          onClose={() => setShowMarkModal(false)}
+          onConfirm={handleConfirmPrinted}
+        />
+      )}
 
       {/* CSS xử lý window.print() */}
       <style jsx global>{`

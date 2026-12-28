@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCircle, ClipboardList, AlertTriangle, FileSpreadsheet, Ban, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { EditTicketModal } from "@/components/EditTicketModal";
 import { ImportTicketsModal } from "@/components/ImportTicketsModal";
+import { MarkPrintedModal } from "@/components/MarkPrintedModal";
 
 const PAGE_SIZE = 100;
 
@@ -36,6 +37,7 @@ export default function AdminDashboardPage() {
   const [search, setSearch] = useState<string>("");
   const [editId, setEditId] = useState<number | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [markModalTickets, setMarkModalTickets] = useState<Ticket[] | null>(null);
   const [role, setRole] = useState<string>("");
   const [busyId, setBusyId] = useState<number | null>(null);
   const [counts, setCounts] = useState<{ cho_duyet: number; cho_in: number; da_in: number; total: number }>({
@@ -107,26 +109,47 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const handleMarkSelectedPrinted = async () => {
-    if (selectedToMarkPrintedIds.length === 0) return;
-    if (!window.confirm(`Đánh dấu ${selectedToMarkPrintedIds.length} phiếu đã in?`)) return;
-    setLoading(true);
-    try {
-      const res = await fetch("/api/tickets/bulk", {
+  const handleMarkSelectedPrinted = () => {
+    const list = selectedTickets.filter((t) => t.trang_thai === "cho_in");
+    if (list.length === 0) return;
+    setMarkModalTickets(list);
+  };
+
+  const handleConfirmMarkPrinted = async (notifyTargets: string[], notifyNote: string) => {
+    if (!markModalTickets || markModalTickets.length === 0) return;
+    let res: Response;
+    if (markModalTickets.length === 1) {
+      res = await fetch(`/api/tickets/${markModalTickets[0].id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: selectedToMarkPrintedIds, trang_thai: "da_in" }),
+        body: JSON.stringify({
+          trang_thai: "da_in",
+          notify_targets: notifyTargets,
+          notify_note: notifyNote,
+        }),
       });
-      if (res.ok) {
-        setSelectedIds([]);
-        fetchTickets();
-      } else {
-        alert("Cập nhật thất bại.");
-        setLoading(false);
-      }
-    } catch {
-      alert("Không kết nối được server.");
-      setLoading(false);
+    } else {
+      res = await fetch("/api/tickets/bulk", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: markModalTickets.map((t) => t.id),
+          trang_thai: "da_in",
+          notify_targets: notifyTargets,
+          notify_note: notifyNote,
+        }),
+      });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "Cập nhật thất bại.");
+    }
+    setMarkModalTickets(null);
+    setSelectedIds([]);
+    fetchTickets();
+    if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
+      alert(`Đã đánh dấu Đã in, nhưng không gửi được Telegram cho:\n- ${names}`);
     }
   };
 
@@ -306,17 +329,27 @@ export default function AdminDashboardPage() {
               <Printer className={ic} />
             </Link>
             {t.trang_thai === "cho_in" && (
-              <button
-                onClick={() => {
-                  if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
-                    changeStatus(t.id, "huy");
-                }}
-                disabled={busyId === t.id}
-                title="Hủy phiếu (chuyển sang Đã hủy)"
-                className={`${btn} bg-amber-50 text-amber-600 hover:bg-amber-100 transition disabled:opacity-50`}
-              >
-                <Ban className={ic} />
-              </button>
+              <>
+                <button
+                  onClick={() => setMarkModalTickets([t])}
+                  disabled={busyId === t.id}
+                  title="Đánh dấu đã in & gửi Telegram"
+                  className={`${btn} bg-emerald-100 text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50`}
+                >
+                  <CheckCircle className={ic} />
+                </button>
+                <button
+                  onClick={() => {
+                    if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
+                      changeStatus(t.id, "huy");
+                  }}
+                  disabled={busyId === t.id}
+                  title="Hủy phiếu (chuyển sang Đã hủy)"
+                  className={`${btn} bg-amber-50 text-amber-600 hover:bg-amber-100 transition disabled:opacity-50`}
+                >
+                  <Ban className={ic} />
+                </button>
+              </>
             )}
           </>
         )}
@@ -698,6 +731,24 @@ export default function AdminDashboardPage() {
 
       {showImport && (
         <ImportTicketsModal onClose={() => setShowImport(false)} onImported={fetchTickets} />
+      )}
+
+      {markModalTickets && markModalTickets.length > 0 && (
+        <MarkPrintedModal
+          title={
+            markModalTickets.length === 1
+              ? `Xác nhận đã in phiếu #${markModalTickets[0].so_phieu}`
+              : `Xác nhận đã in ${markModalTickets.length} phiếu`
+          }
+          subtitle={
+            markModalTickets.length === 1
+              ? `${markModalTickets[0].ten_khach_hang} · ${markModalTickets[0].model_name}`
+              : Array.from(new Set(markModalTickets.map((t) => t.ten_khach_hang))).slice(0, 2).join(", ")
+          }
+          suggestedNames={markModalTickets.map((t) => t.nguoi_dang_ky)}
+          onClose={() => setMarkModalTickets(null)}
+          onConfirm={handleConfirmMarkPrinted}
+        />
       )}
     </div>
   );

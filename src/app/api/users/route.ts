@@ -10,17 +10,24 @@ function genToken(): string {
   return crypto.randomBytes(24).toString("base64url");
 }
 
-const USER_PUBLIC_COLS = "id, username, full_name, role, is_active, login_token, created_at";
+const USER_PUBLIC_COLS = "id, username, full_name, role, is_active, login_token, telegram_chat_id, created_at";
+const USER_PUBLIC_COLS_FALLBACK = "id, username, full_name, role, is_active, login_token, created_at";
 
 // GET: danh sách người dùng (chỉ admin).
 export async function GET() {
   if (!(await requireRole("admin"))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const { data, error } = await supabaseAdmin
+  let { data, error } = await supabaseAdmin
     .from("pbh_users")
     .select(USER_PUBLIC_COLS)
     .order("created_at", { ascending: true });
+  if (error && /telegram_chat_id/.test(error.message || "")) {
+    ({ data, error } = await supabaseAdmin
+      .from("pbh_users")
+      .select(USER_PUBLIC_COLS_FALLBACK)
+      .order("created_at", { ascending: true }) as any);
+  }
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
 }
@@ -32,7 +39,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     const body = await request.json();
-    const { id, full_name, role, username, password, is_active, regen_token } = body;
+    const { id, full_name, role, username, password, is_active, regen_token, telegram_chat_id } = body;
 
     if (!full_name || !String(full_name).trim()) {
       return NextResponse.json({ error: "Vui lòng nhập họ tên" }, { status: 400 });
@@ -50,6 +57,16 @@ export async function POST(request: NextRequest) {
     }
     if (typeof is_active === "boolean") payload.is_active = is_active;
     if (password) payload.password = hashPassword(String(password));
+    if (telegram_chat_id !== undefined) {
+      const cleanedChatId = String(telegram_chat_id ?? "").trim();
+      if (cleanedChatId && !/^-?\d+$/.test(cleanedChatId)) {
+        return NextResponse.json(
+          { error: "Telegram Chat ID không hợp lệ (chỉ gồm chữ số, có thể bắt đầu bằng dấu - cho nhóm)." },
+          { status: 400 }
+        );
+      }
+      payload.telegram_chat_id = cleanedChatId || null;
+    }
 
     // Guest luôn cần login_token; tạo mới khi tạo tài khoản hoặc khi yêu cầu tạo lại
     if (role === "guest" && (!id || regen_token)) {
@@ -87,6 +104,21 @@ export async function POST(request: NextRequest) {
         .eq("id", id)
         .select(USER_PUBLIC_COLS)
         .single();
+      if (result.error && /telegram_chat_id/.test(result.error.message || "")) {
+        if (payload.telegram_chat_id) {
+          return NextResponse.json(
+            { error: "Chưa chạy migration 010_user_telegram_chat_id.sql nên chưa lưu được Telegram Chat ID." },
+            { status: 500 }
+          );
+        }
+        const { telegram_chat_id: _tg, ...rest } = payload;
+        result = await supabaseAdmin
+          .from("pbh_users")
+          .update(rest)
+          .eq("id", id)
+          .select(USER_PUBLIC_COLS_FALLBACK)
+          .single();
+      }
     } else {
       if (role !== "guest") {
         if (!payload.username) return NextResponse.json({ error: "Vai trò này cần tên đăng nhập" }, { status: 400 });
@@ -94,6 +126,16 @@ export async function POST(request: NextRequest) {
       }
       if (role === "guest" && !payload.login_token) payload.login_token = genToken();
       result = await supabaseAdmin.from("pbh_users").insert(payload).select(USER_PUBLIC_COLS).single();
+      if (result.error && /telegram_chat_id/.test(result.error.message || "")) {
+        if (payload.telegram_chat_id) {
+          return NextResponse.json(
+            { error: "Chưa chạy migration 010_user_telegram_chat_id.sql nên chưa lưu được Telegram Chat ID." },
+            { status: 500 }
+          );
+        }
+        const { telegram_chat_id: _tg, ...rest } = payload;
+        result = await supabaseAdmin.from("pbh_users").insert(rest).select(USER_PUBLIC_COLS_FALLBACK).single();
+      }
     }
 
     if (result.error) {

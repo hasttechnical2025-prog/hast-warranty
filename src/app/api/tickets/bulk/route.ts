@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { removeVietnameseTones } from "@/lib/tiengViet";
-import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
+import { sendTelegramToNotifyTargets, tgEscape } from "@/lib/telegram";
 import { requireRole } from "@/lib/session";
 import { checkSerialItems } from "@/lib/serial-check";
 import { chunkArray, generateSearchCode } from "@/lib/codes";
@@ -59,7 +59,41 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2) Nạp toàn bộ model để khớp (model lạ -> bỏ qua + báo)
+    // 2) Nếu có truyền thông tin model mới (từ trang đăng ký lẻ chọn tách N phiếu rời),
+    // tự thu nạp model mới vào danh mục trước để khớp được khi tạo lô.
+    if (shared.new_model && shared.new_model.model_name) {
+      const nm = shared.new_model;
+      const nmName = String(nm.model_name || "").trim();
+      if (nmName) {
+        try {
+          const { data: existModel } = await supabaseAdmin
+            .from("pbh_models")
+            .select("id")
+            .eq("model_name", nmName)
+            .maybeSingle();
+          if (!existModel) {
+            const modelRow: any = {
+              model_name: nmName,
+              hang_sx: String(nm.hang_sx || "").trim() || "Chưa rõ",
+              loai_san_pham: String(nm.loai_san_pham || "").trim() || "Máy photocopy",
+              cau_hinh: String(nm.cau_hinh || "").trim() || "Chưa rõ",
+              so_ban_chup_mac_dinh: Number(nm.so_ban_chup) > 0 ? Math.floor(Number(nm.so_ban_chup)) : 0,
+              so_thang_mac_dinh: Number(nm.so_thang) > 0 ? Math.floor(Number(nm.so_thang)) : 12,
+              is_draft: session.role !== "admin",
+            };
+            const { error: mErr } = await supabaseAdmin.from("pbh_models").insert(modelRow);
+            if (mErr && /is_draft/.test(mErr.message || "")) {
+              const { is_draft: _d, ...noDraft } = modelRow;
+              await supabaseAdmin.from("pbh_models").insert(noDraft);
+            }
+          }
+        } catch {
+          /* không để việc thu nạp model làm hỏng tạo phiếu */
+        }
+      }
+    }
+
+    // 2b) Nạp toàn bộ model để khớp (model lạ -> bỏ qua + báo)
     const { data: allModels } = await supabaseAdmin.from("pbh_models").select("*");
     const modelMap = new Map((allModels || []).map((m: any) => [m.model_name.toLowerCase(), m]));
 
@@ -173,19 +207,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4) Telegram tóm tắt
-    const n = finalCreated.length;
-    const choDuyet = trang_thai === "cho_duyet";
-    await sendTelegramMessage(
-      `${choDuyet ? "🕵️ <b>LÔ YÊU CẦU CẤP PHIẾU — CHỜ DUYỆT</b>" : "📝 <b>LÔ PHIẾU BẢO HÀNH MỚI (chờ in)</b>"}\n` +
-        `-----------------------------------------\n` +
-        `• <b>Khách hàng:</b> ${tgEscape(ten_khach_hang)}\n` +
-        `• <b>Người đăng ký:</b> ${tgEscape(session.full_name)}\n` +
-        `• <b>Số lượng:</b> ${n} phiếu${skipped.length ? ` (bỏ qua ${skipped.length} máy model lạ)` : ""}${duplicates.length ? ` (bỏ qua ${duplicates.length} serial trùng)` : ""}\n\n` +
-        `${choDuyet ? "⏳ <i>Cần duyệt trước khi in.</i>" : "🔗 <i>Vào Duyệt &amp; In để in hàng loạt.</i>"}`
-    );
+    // Đã bỏ gửi Telegram khi đăng ký lô phiếu (chỉ báo Telegram khi xác nhận đã in).
 
-    return NextResponse.json({ created: finalCreated, skipped, duplicates });
+    return NextResponse.json({ created: finalCreated, skipped, duplicates, trang_thai });
   } catch (err: any) {
     console.error("Bulk create error:", err);
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -240,16 +264,21 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    // Nếu chuyển sang 'da_in', lấy lại dải số phiếu SAU khi cấp số để báo Telegram 1 tin duy nhất
-    if (trang_thai === "da_in") {
+    // Nếu chuyển sang 'da_in' và có chọn người nhận Telegram -> lấy thông tin lô SAU khi cấp số để gửi 1 tin duy nhất
+    let telegram = { sent: 0, failed: [] as { label: string; error: string }[] };
+    if (trang_thai === "da_in" && Array.isArray(body.notify_targets) && body.notify_targets.length > 0) {
       const nums: number[] = [];
+      const customers = new Set<string>();
+      const models = new Set<string>();
       for (const idBatch of chunkArray(ids, 150)) {
         const { data: rows } = await supabaseAdmin
           .from("pbh_phieu_bao_hanh")
-          .select("so_phieu")
+          .select("so_phieu, ten_khach_hang, model_name")
           .in("id", idBatch);
         for (const r of rows || []) {
           if (r.so_phieu != null) nums.push(Number(r.so_phieu));
+          if (r.ten_khach_hang) customers.add(String(r.ten_khach_hang).trim());
+          if (r.model_name) models.add(String(r.model_name).trim());
         }
       }
       nums.sort((a, b) => a - b);
@@ -261,17 +290,37 @@ export async function PUT(request: NextRequest) {
         rangeText = minSo === maxSo ? `#${minSo}` : `từ #${minSo} đến #${maxSo}`;
       }
 
-      const tgMessage = `✅ <b>ĐÃ IN XONG HÀNG LOẠT</b>\n` +
+      const custArr = Array.from(customers);
+      const custText =
+        custArr.length === 1
+          ? custArr[0]
+          : custArr.length > 1
+          ? `${custArr.slice(0, 3).join(", ")}${custArr.length > 3 ? ` (+${custArr.length - 3} khách khác)` : ""}`
+          : "";
+      const modelArr = Array.from(models);
+      const modelText =
+        modelArr.length === 1
+          ? modelArr[0]
+          : modelArr.length > 1
+          ? `${modelArr.slice(0, 3).join(", ")}${modelArr.length > 3 ? ` (+${modelArr.length - 3} model khác)` : ""}`
+          : "";
+      const note = typeof body.notify_note === "string" ? body.notify_note.trim() : "";
+
+      const tgMessage =
+        `✅ <b>ĐÃ IN XONG HÀNG LOẠT</b>\n` +
         `-----------------------------------------\n` +
         `• <b>Số lượng:</b> ${ids.length} phiếu\n` +
         `• <b>Dải số:</b> ${rangeText}\n` +
-        `• <b>Người in:</b> ${tgEscape(session.full_name)}\n\n` +
-        `<i>Các phiếu trên đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
+        (custText ? `• <b>Khách hàng:</b> ${tgEscape(custText)}\n` : "") +
+        (modelText ? `• <b>Model:</b> ${tgEscape(modelText)}\n` : "") +
+        `• <b>Người in:</b> ${tgEscape(session.full_name)}` +
+        (note ? `\n• <b>Ghi chú:</b> ${tgEscape(note)}` : "") +
+        `\n\n<i>Các phiếu trên đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
 
-      await sendTelegramMessage(tgMessage);
+      telegram = await sendTelegramToNotifyTargets(tgMessage, body.notify_targets);
     }
 
-    return NextResponse.json({ success: true, count: ids.length, trang_thai });
+    return NextResponse.json({ success: true, count: ids.length, trang_thai, telegram });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

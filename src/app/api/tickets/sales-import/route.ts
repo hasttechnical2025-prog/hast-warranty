@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase";
 import { requireRole } from "@/lib/session";
 import { removeVietnameseTones } from "@/lib/tiengViet";
-import { sendTelegramMessage, tgEscape } from "@/lib/telegram";
 import { checkSerialItems } from "@/lib/serial-check";
 import { chunkArray, generateSearchCode } from "@/lib/codes";
 
@@ -197,18 +196,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4) Gửi thông báo Telegram
+    // Đã bỏ gửi Telegram khi import phiếu (chỉ báo Telegram khi xác nhận đã in).
     const addedCount = ins?.length || 0;
-    const isPending = trang_thai === "cho_duyet";
-    await sendTelegramMessage(
-      `${isPending ? "📥 <b>KHO YÊU CẦU IMPORT PHIẾU — CHỜ DUYỆT</b>" : "✅ <b>ĐÃ IMPORT LÔ PHIẾU MỚI (chờ in)</b>"}\n` +
-        `-----------------------------------------\n` +
-        `• <b>Người gửi:</b> ${tgEscape(session.full_name)}\n` +
-        `• <b>Tổng số phiếu:</b> ${addedCount} phiếu\n` +
-        `• <b>Model lỗi/bỏ qua:</b> ${invalid.length} dòng\n` +
-        `• <b>Serial trùng bỏ qua:</b> ${duplicates.length} dòng\n\n` +
-        `${isPending ? "⏳ <i>Vui lòng vào trang quản trị duyệt phiếu.</i>" : "🔗 <i>Phiếu đã sẵn sàng để in.</i>"}`
-    );
 
     return NextResponse.json({ added: addedCount, invalid, duplicates });
   } catch (err: any) {

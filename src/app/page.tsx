@@ -58,6 +58,7 @@ export default function RegisterWarrantyPage() {
   const [hangSx, setHangSx] = useState<string>("");
   const [serial, setSerial] = useState<string>("");
   const [loaiPhieu, setLoaiPhieu] = useState<"mot_may" | "nhieu_may">("mot_may");
+  const [cachTaoNhieuMay, setCachTaoNhieuMay] = useState<"gop" | "tach">("gop");
   const [serialList, setSerialList] = useState<string>("");
   const [cauHinh, setCauHinh] = useState<string>("");
   const [diaDiemBaoHanh, setDiaDiemBaoHanh] = useState<string>("Tại khách hàng");
@@ -71,6 +72,11 @@ export default function RegisterWarrantyPage() {
   const [loadingModels, setLoadingModels] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [successTicket, setSuccessTicket] = useState<{ id: number; so_phieu: number | null; trang_thai?: string } | null>(null);
+  const [successBatch, setSuccessBatch] = useState<{
+    created: { id: number; so_phieu: number | null }[];
+    trang_thai: string;
+    duplicates: string[];
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [dupSingle, setDupSingle] = useState<{ so_phieu: number | null; ten_khach_hang: string | null } | null>(null); // serial đơn trùng
@@ -230,12 +236,14 @@ export default function RegisterWarrantyPage() {
     setHangSx("");
     setSerial("");
     setLoaiPhieu("mot_may");
+    setCachTaoNhieuMay("gop");
     setSerialList("");
     setCauHinh("");
     setDiaDiemBaoHanh("Tại khách hàng");
     setSoBanChup("");
     setSoThang("");
     setSuccessTicket(null);
+    setSuccessBatch(null);
     setErrorMsg("");
 
     const today = new Date();
@@ -282,6 +290,56 @@ export default function RegisterWarrantyPage() {
     setErrorMsg("");
 
     try {
+      const modelNameFinal = selectedModel === "__new__" ? modelQuery.trim() : selectedModel;
+
+      // Nhiều máy cùng model -> tách thành N phiếu rời (mỗi máy 1 số phiếu liên tiếp)
+      if (isMultiMay && cachTaoNhieuMay === "tach") {
+        const sbc = Number(soBanChup) > 0 ? Math.floor(Number(soBanChup)) : 0;
+        const st = Number(soThang) > 0 ? Math.floor(Number(soThang)) : 0;
+        const response = await fetch("/api/tickets/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            shared: {
+              ngay_mua: ngayMua,
+              ten_khach_hang: tenKhachHang,
+              dia_chi: diaChi,
+              dia_diem_bao_hanh: diaDiemBaoHanh,
+              khach_hang_id: khachHangId,
+              new_model:
+                selectedModel === "__new__"
+                  ? {
+                      model_name: modelNameFinal,
+                      hang_sx: hangSx,
+                      loai_san_pham: loaiSanPham,
+                      cau_hinh: cauHinh,
+                      so_ban_chup: sbc,
+                      so_thang: st,
+                    }
+                  : undefined,
+            },
+            machines: parsedSerials.map((s) => ({
+              model_name: modelNameFinal,
+              serial: s,
+              so_ban_chup: sbc,
+              so_thang: st,
+            })),
+          }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.created) || data.created.length === 0) {
+          throw new Error(data.error || "Gặp lỗi khi tạo lô phiếu bảo hành.");
+        }
+
+        setSuccessBatch({
+          created: data.created,
+          trang_thai: data.trang_thai || "cho_in",
+          duplicates: Array.isArray(data.duplicates) ? data.duplicates : [],
+        });
+        return;
+      }
+
       const response = await fetch("/api/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -290,7 +348,7 @@ export default function RegisterWarrantyPage() {
           nguoi_dang_ky: nguoiDangKy,
           ten_khach_hang: tenKhachHang,
           dia_chi: diaChi,
-          model_name: selectedModel === "__new__" ? modelQuery.trim() : selectedModel,
+          model_name: modelNameFinal,
           loai_san_pham: loaiSanPham,
           hang_sx: hangSx,
           serial: isMultiMay ? "" : serial,
@@ -391,7 +449,98 @@ export default function RegisterWarrantyPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMultiMay, parsedKey, modelNameForCheck, hangSx]);
 
-  // ---- Màn hình thành công ----
+  // ---- Màn hình thành công (nhiều phiếu rời) ----
+  if (successBatch) {
+    const nums = successBatch.created
+      .map((c) => c.so_phieu)
+      .filter((n): n is number => n != null)
+      .sort((a, b) => a - b);
+    const ids = successBatch.created.map((c) => c.id).join(",");
+    const canPrint = successBatch.trang_thai !== "cho_duyet";
+    const rangeLabel =
+      nums.length === 0
+        ? null
+        : nums.length === 1
+        ? `#${nums[0]}`
+        : `#${nums[0]} → #${nums[nums.length - 1]}`;
+
+    return (
+      <div className="w-full flex-1 flex items-center justify-center px-4 py-12">
+        <div className="w-full max-w-lg rounded-3xl border border-brand-100 bg-white p-8 text-center shadow-xl shadow-brand-100/40">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50">
+            <CircleCheck className="h-11 w-11" />
+          </div>
+          <h2 className="mt-6 text-2xl font-bold text-slate-800">
+            Đã tạo {successBatch.created.length} phiếu rời!
+          </h2>
+          <p className="mt-2 text-sm text-slate-500">
+            {canPrint
+              ? "Các phiếu bảo hành đã được cấp số liên tiếp và sẵn sàng để in hàng loạt."
+              : "Các yêu cầu đã được gửi và đang chờ duyệt. Số phiếu sẽ được cấp khi quản lý duyệt."}
+          </p>
+
+          <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 px-6 py-5">
+            {rangeLabel ? (
+              <>
+                <div className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                  Dải số phiếu bảo hành
+                </div>
+                <div className="mt-1 text-3xl font-extrabold text-emerald-600">{rangeLabel}</div>
+                <div className="mt-1 text-xs text-slate-400">
+                  {successBatch.created.length} phiếu rời · mỗi máy 1 tờ A5 &amp; 1 mã QR
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-medium uppercase tracking-wide text-slate-400">Trạng thái</div>
+                <div className="mt-1 text-2xl font-extrabold text-amber-600">Chờ duyệt</div>
+                <div className="mt-1 text-xs text-slate-400">Số phiếu cấp sau khi được duyệt</div>
+              </>
+            )}
+          </div>
+
+          {successBatch.duplicates.length > 0 && (
+            <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs text-amber-800">
+              <b>Đã bỏ qua {successBatch.duplicates.length} serial trùng:</b>{" "}
+              <span className="font-mono">{successBatch.duplicates.slice(0, 15).join(", ")}</span>
+              {successBatch.duplicates.length > 15 && ` … (+${successBatch.duplicates.length - 15})`}
+            </div>
+          )}
+
+          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+            {canPrint && (
+              <Link
+                href={`/admin/in-lo?ids=${ids}`}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-3 font-semibold text-white shadow-sm transition hover:bg-brand-700 active:bg-brand-800"
+              >
+                <Printer className="h-4 w-4" />
+                In hàng loạt ({successBatch.created.length})
+              </Link>
+            )}
+            <button
+              onClick={resetForm}
+              className={`flex-1 rounded-xl px-6 py-3 font-semibold transition ${
+                canPrint
+                  ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  : "bg-brand-600 text-white shadow-sm hover:bg-brand-700"
+              }`}
+            >
+              Đăng ký phiếu mới
+            </button>
+          </div>
+          {canPrint && (
+            <div className="mt-3">
+              <Link href="/admin" className="text-xs font-medium text-slate-500 hover:text-brand-600 hover:underline">
+                Vào danh sách duyệt in
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Màn hình thành công (1 phiếu) ----
   if (successTicket) {
     return (
       <div className="w-full flex-1 flex items-center justify-center px-4 py-12">
@@ -402,7 +551,7 @@ export default function RegisterWarrantyPage() {
           <h2 className="mt-6 text-2xl font-bold text-slate-800">Đăng ký thành công!</h2>
           <p className="mt-2 text-sm text-slate-500">
             {successTicket.so_phieu != null
-              ? "Yêu cầu cấp phiếu đã được lưu lên hệ thống và gửi thông báo in."
+              ? "Phiếu bảo hành đã được lưu lên hệ thống và sẵn sàng để in."
               : "Yêu cầu đã được gửi và đang chờ duyệt. Số phiếu sẽ được cấp khi quản lý duyệt."}
           </p>
 
@@ -727,31 +876,73 @@ export default function RegisterWarrantyPage() {
 
                 {/* Danh sách serial (nhiều máy) */}
                 {isMultiMay && (
-                  <div>
-                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                      Danh sách serial <span className="text-red-500">*</span>{" "}
-                      <span className="font-normal text-slate-400">— mỗi dòng 1 serial, dán từ Excel</span>
-                    </label>
-                    <textarea
-                      value={serialList}
-                      onChange={(e) => setSerialList(e.target.value)}
-                      placeholder={"25000120\n25000121\n25000122\n..."}
-                      className={`${inputBase} h-40 resize-y font-mono text-xs`}
-                    />
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      <b className="text-brand-700">{parsedSerials.length - dupMulti.length}</b> serial sẽ tạo phiếu
-                      {rawSerialLines > parsedSerials.length && (
-                        <span className="text-amber-600"> · đã loại {rawSerialLines - parsedSerials.length} dòng trùng/trống</span>
-                      )}
-                      . Phôi sẽ ghi "Theo danh sách đính kèm"; in phụ lục serial riêng để kẹp cùng.
-                    </p>
-                    {dupMulti.length > 0 && (
-                      <div className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
-                        <b>{dupMulti.length} serial đã có trong hệ thống</b> sẽ bị bỏ qua khi tạo:
-                        <span className="font-mono"> {dupMulti.slice(0, 15).join(", ")}</span>
-                        {dupMulti.length > 15 && <span> … và {dupMulti.length - 15} serial khác</span>}
+                  <div className="space-y-3">
+                    {/* Cách xuất phiếu: gộp 1 phiếu kèm phụ lục (mặc định) / tách N phiếu rời */}
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium text-slate-700">Cách xuất phiếu</label>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {[
+                          {
+                            v: "gop" as const,
+                            title: "Gộp 1 phiếu (kèm phụ lục)",
+                            desc: "1 số phiếu duy nhất, in kèm tờ phụ lục serial",
+                          },
+                          {
+                            v: "tach" as const,
+                            title: `Tách thành ${parsedSerials.length - dupMulti.length > 0 ? parsedSerials.length - dupMulti.length : "nhiều"} phiếu rời`,
+                            desc: "Mỗi máy 1 số phiếu liên tiếp & 1 tờ phôi A5 riêng",
+                          },
+                        ].map(({ v, title, desc }) => {
+                          const active = cachTaoNhieuMay === v;
+                          return (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => setCachTaoNhieuMay(v)}
+                              className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                                active
+                                  ? "border-brand-500 bg-brand-50 ring-2 ring-brand-500/15"
+                                  : "border-slate-200 bg-white hover:border-slate-300"
+                              }`}
+                            >
+                              <div className={`text-sm font-semibold ${active ? "text-brand-700" : "text-slate-700"}`}>
+                                {title}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">{desc}</div>
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                        Danh sách serial <span className="text-red-500">*</span>{" "}
+                        <span className="font-normal text-slate-400">— mỗi dòng 1 serial, dán từ Excel</span>
+                      </label>
+                      <textarea
+                        value={serialList}
+                        onChange={(e) => setSerialList(e.target.value)}
+                        placeholder={"25000120\n25000121\n25000122\n..."}
+                        className={`${inputBase} h-40 resize-y font-mono text-xs`}
+                      />
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        <b className="text-brand-700">{parsedSerials.length - dupMulti.length}</b> serial hợp lệ
+                        {rawSerialLines > parsedSerials.length && (
+                          <span className="text-amber-600"> · đã loại {rawSerialLines - parsedSerials.length} dòng trùng/trống</span>
+                        )}
+                        {cachTaoNhieuMay === "tach"
+                          ? ` — sẽ tạo ${parsedSerials.length - dupMulti.length} phiếu bảo hành rời với số phiếu liên tiếp.`
+                          : `. Phôi sẽ ghi "Theo danh sách đính kèm"; in phụ lục serial riêng để kẹp cùng.`}
+                      </p>
+                      {dupMulti.length > 0 && (
+                        <div className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-700">
+                          <b>{dupMulti.length} serial đã có trong hệ thống</b> sẽ bị bỏ qua khi tạo:
+                          <span className="font-mono"> {dupMulti.slice(0, 15).join(", ")}</span>
+                          {dupMulti.length > 15 && <span> … và {dupMulti.length - 15} serial khác</span>}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -944,7 +1135,11 @@ export default function RegisterWarrantyPage() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand-600 to-brand-600 py-3.5 font-bold text-white shadow-sm shadow-brand-500/20 transition hover:from-brand-700 hover:to-brand-700 active:from-brand-800 active:to-brand-800 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 disabled:shadow-none"
               >
                 <Send className="h-5 w-5" />
-                {submitting ? "Đang gửi yêu cầu..." : "Gửi yêu cầu cấp phiếu"}
+                {submitting
+                  ? "Đang gửi yêu cầu..."
+                  : isMultiMay && cachTaoNhieuMay === "tach" && parsedSerials.length - dupMulti.length > 0
+                  ? `Tạo ${parsedSerials.length - dupMulti.length} phiếu rời`
+                  : "Gửi yêu cầu cấp phiếu"}
               </button>
             </div>
           </form>

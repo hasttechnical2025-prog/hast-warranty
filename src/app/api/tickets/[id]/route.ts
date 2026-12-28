@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { sendTelegramMessage, tgEscape } from '@/lib/telegram';
+import { sendTelegramToNotifyTargets, tgEscape } from '@/lib/telegram';
 import { requireRole } from '@/lib/session';
 import { checkSerialItems } from '@/lib/serial-check';
 
@@ -189,19 +189,30 @@ export async function PUT(
       }
     }
 
-    // Notify if status changed to da_in
-    if (trang_thai === 'da_in') {
-       const tgMessage = `✅ <b>ĐÃ IN PHIẾU BẢO HÀNH</b>\n` +
-      `-----------------------------------------\n` +
-      `• <b>Số phiếu:</b> ${soPhieuMoi != null ? `#${soPhieuMoi}` : '(chưa có số)'}\n` +
-      `• <b>Khách hàng:</b> ${tgEscape(update.ten_khach_hang ?? ticket.ten_khach_hang)}\n` +
-      `• <b>Model:</b> ${tgEscape(update.model_name ?? ticket.model_name)}\n\n` +
-      `<i>Phiếu đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
+    // Gửi Telegram theo chỉ định khi xác nhận đã in (nếu người dùng có chọn người nhận / nhóm)
+    let telegram = { sent: 0, failed: [] as { label: string; error: string }[] };
+    if (trang_thai === 'da_in' && Array.isArray(body.notify_targets) && body.notify_targets.length > 0) {
+      const finalSerial = "serial" in update ? update.serial : ticket.serial;
+      const serialLine = isMultiTicket
+        ? `${Number((ticket as any).so_may)} máy (theo phụ lục serial)`
+        : finalSerial || "(không có)";
+      const note = typeof body.notify_note === "string" ? body.notify_note.trim() : "";
 
-       await sendTelegramMessage(tgMessage);
+      const tgMessage =
+        `✅ <b>ĐÃ IN PHIẾU BẢO HÀNH</b>\n` +
+        `-----------------------------------------\n` +
+        `• <b>Số phiếu:</b> ${soPhieuMoi != null ? `#${soPhieuMoi}` : '(chưa có số)'}\n` +
+        `• <b>Khách hàng:</b> ${tgEscape(update.ten_khach_hang ?? ticket.ten_khach_hang)}\n` +
+        `• <b>Model:</b> ${tgEscape(update.model_name ?? ticket.model_name)}\n` +
+        `• <b>Serial:</b> ${tgEscape(serialLine)}\n` +
+        `• <b>Người in:</b> ${tgEscape(session.full_name)}` +
+        (note ? `\n• <b>Ghi chú:</b> ${tgEscape(note)}` : "") +
+        `\n\n<i>Phiếu đã được in, ký và đóng dấu. Vui lòng qua nhận!</i>`;
+
+      telegram = await sendTelegramToNotifyTargets(tgMessage, body.notify_targets);
     }
 
-    return NextResponse.json({ success: true, trang_thai, so_phieu: soPhieuMoi });
+    return NextResponse.json({ success: true, trang_thai, so_phieu: soPhieuMoi, telegram });
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

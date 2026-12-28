@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { UserPlus, Trash2, Edit2, X, Copy, QrCode, RefreshCw, ShieldCheck, Power } from "lucide-react";
+import { UserPlus, Trash2, Edit2, X, Copy, QrCode, RefreshCw, ShieldCheck, Power, Send, Search } from "lucide-react";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
 
 interface User {
@@ -12,7 +12,15 @@ interface User {
   role: "guest" | "manager" | "admin";
   is_active: boolean;
   login_token: string | null;
+  telegram_chat_id?: string | null;
   created_at: string;
+}
+
+interface RecentChat {
+  chat_id: string;
+  name: string;
+  username: string | null;
+  type: string;
 }
 
 const ROLE_LABEL: Record<string, string> = { guest: "Guest (đăng ký)", manager: "Manager", admin: "Admin" };
@@ -28,8 +36,13 @@ export default function NguoiDungPage() {
   const [role, setRole] = useState<"guest" | "manager" | "admin">("guest");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [telegramChatId, setTelegramChatId] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const [scanningTg, setScanningTg] = useState(false);
+  const [recentChats, setRecentChats] = useState<RecentChat[] | null>(null);
+  const [scanTgErr, setScanTgErr] = useState("");
 
   const [linkUser, setLinkUser] = useState<User | null>(null);
   const [origin, setOrigin] = useState("");
@@ -56,6 +69,9 @@ export default function NguoiDungPage() {
     setRole("guest");
     setUsername("");
     setPassword("");
+    setTelegramChatId("");
+    setRecentChats(null);
+    setScanTgErr("");
     setIsActive(true);
   }
 
@@ -65,10 +81,32 @@ export default function NguoiDungPage() {
     setRole(u.role);
     setUsername(u.username || "");
     setPassword("");
+    setTelegramChatId(u.telegram_chat_id || "");
+    setRecentChats(null);
+    setScanTgErr("");
     setIsActive(u.is_active);
     // Mobile: form nằm ở đầu trang -> cuộn lên cho dễ sửa
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  async function scanTelegramChats() {
+    setScanningTg(true);
+    setScanTgErr("");
+    try {
+      const res = await fetch("/api/telegram/updates");
+      const data = await res.json();
+      if (!res.ok) {
+        setScanTgErr(data.error || "Không quét được từ Bot.");
+        setRecentChats(null);
+      } else {
+        setRecentChats(Array.isArray(data.chats) ? data.chats : []);
+      }
+    } catch {
+      setScanTgErr("Không kết nối được server.");
+    } finally {
+      setScanningTg(false);
     }
   }
 
@@ -89,6 +127,7 @@ export default function NguoiDungPage() {
           role,
           username: role === "guest" ? null : username,
           password: password || undefined,
+          telegram_chat_id: telegramChatId.trim() || null,
           is_active: isActive,
         }),
       });
@@ -201,6 +240,69 @@ export default function NguoiDungPage() {
               </p>
             )}
 
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-sm font-medium text-slate-700">Telegram Chat ID</label>
+                <button
+                  type="button"
+                  onClick={scanTelegramChats}
+                  disabled={scanningTg}
+                  className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2 py-1 text-xs font-medium text-sky-700 hover:bg-sky-100 disabled:opacity-50"
+                  title="Lấy danh sách người vừa bấm /start với Bot"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {scanningTg ? "Đang quét..." : "Quét từ Bot"}
+                </button>
+              </div>
+              <input
+                value={telegramChatId}
+                onChange={(e) => setTelegramChatId(e.target.value)}
+                className={`${inputCls} font-mono`}
+                placeholder="VD: 5123456789 (để trống nếu không nhận tin)"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Để nhận tin riêng khi in xong phiếu, người dùng cần nhắn <b>/start</b> cho Bot 1 lần rồi bấm <b>Quét từ Bot</b>.
+              </p>
+              {scanTgErr && (
+                <p className="mt-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-[11px] text-red-600">{scanTgErr}</p>
+              )}
+              {recentChats && (
+                <div className="mt-2 rounded-lg border border-sky-200 bg-sky-50/70 p-2">
+                  <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-sky-800">
+                    <span>Người vừa nhắn cho Bot ({recentChats.length})</span>
+                    <button type="button" onClick={() => setRecentChats(null)} className="text-slate-400 hover:text-slate-600">
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {recentChats.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">
+                      Chưa thấy ai nhắn gần đây. Hãy nhờ nhân viên bấm <b>Start</b> với Bot rồi quét lại.
+                    </p>
+                  ) : (
+                    <div className="max-h-36 space-y-1 overflow-y-auto">
+                      {recentChats.map((c) => (
+                        <button
+                          key={c.chat_id}
+                          type="button"
+                          onClick={() => {
+                            setTelegramChatId(c.chat_id);
+                            setRecentChats(null);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-md bg-white px-2.5 py-1.5 text-left text-xs hover:bg-sky-100"
+                        >
+                          <span className="truncate font-medium text-slate-800">
+                            {c.name}
+                            {c.username ? <span className="text-slate-400"> (@{c.username})</span> : null}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] text-sky-700">{c.chat_id}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} className="h-4 w-4" />
               Đang hoạt động
@@ -250,7 +352,19 @@ export default function NguoiDungPage() {
                 ) : (
                   users.map((u) => (
                     <tr key={u.id} className="hover:bg-slate-50">
-                      <td className="px-5 py-3 font-semibold text-slate-900">{u.full_name}</td>
+                      <td className="px-5 py-3 font-semibold text-slate-900">
+                        <div className="flex items-center gap-1.5">
+                          <span>{u.full_name}</span>
+                          {u.telegram_chat_id && (
+                            <span
+                              title={`Telegram Chat ID: ${u.telegram_chat_id}`}
+                              className="inline-flex items-center gap-0.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700"
+                            >
+                              <Send className="h-2.5 w-2.5" /> TG
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-5 py-3">
                         <span className={`rounded px-2 py-0.5 text-xs font-medium ${
                           u.role === "admin" ? "bg-purple-100 text-purple-700" : u.role === "manager" ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
@@ -306,7 +420,14 @@ export default function NguoiDungPage() {
                   <li key={u.id} className="p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-semibold text-slate-900">{u.full_name}</div>
+                        <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                          <span>{u.full_name}</span>
+                          {u.telegram_chat_id && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">
+                              <Send className="h-2.5 w-2.5" /> TG
+                            </span>
+                          )}
+                        </div>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className={`rounded px-2 py-0.5 text-xs font-medium ${
                             u.role === "admin" ? "bg-purple-100 text-purple-700" : u.role === "manager" ? "bg-blue-100 text-blue-700" : "bg-slate-100 text-slate-600"
