@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Printer, Check, ArrowLeft, Eye, EyeOff, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
 import { MarkPrintedModal } from "@/components/MarkPrintedModal";
+import { useAppDialog } from "@/components/AppDialogProvider";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
@@ -19,6 +20,7 @@ interface Ticket extends TicketLike {
 export default function PrintTicketPage() {
   const params = useParams();
   const router = useRouter();
+  const { notify } = useAppDialog();
   const ticketId = params?.id as string;
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
@@ -101,8 +103,12 @@ export default function PrintTicketPage() {
       throw new Error(data.error || "Lỗi khi cập nhật trạng thái đã in.");
     }
     if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
-      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
-      alert(`Đã đánh dấu Đã in, nhưng không gửi được Telegram cho:\n- ${names}`);
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n• ");
+      notify(`Đã đánh dấu Đã in phiếu #${ticket.so_phieu}, nhưng không gửi được Telegram cho:\n• ${names}`, "warning");
+    } else if (data?.telegram?.sent > 0) {
+      notify(`Đã đánh dấu Đã in phiếu #${ticket.so_phieu} và gửi Telegram (${data.telegram.sent}).`, "success");
+    } else {
+      notify(`Đã đánh dấu Đã in phiếu #${ticket.so_phieu}.`, "success");
     }
     setShowMarkModal(false);
     router.push("/admin");

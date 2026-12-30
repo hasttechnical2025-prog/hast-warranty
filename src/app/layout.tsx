@@ -3,6 +3,7 @@ import { Be_Vietnam_Pro, Geist_Mono } from "next/font/google";
 import { Header } from "@/components/Header";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import NoKeyShortcuts from "@/components/NoKeyShortcuts";
+import { AppDialogProvider } from "@/components/AppDialogProvider";
 import "./globals.css";
 
 // Giống app anh em (HAST): Be Vietnam Pro cho chữ, Geist Mono cho mã/serial.
@@ -42,12 +43,14 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${beVietnam.variable} ${geistMono.variable}`}>
       <body className="antialiased min-h-screen bg-slate-50 flex flex-col">
-        <NoKeyShortcuts />
-        <Header />
-        <main className="flex-1 flex flex-col">
-          {children}
-        </main>
-        <MobileTabBar />
+        <AppDialogProvider>
+          <NoKeyShortcuts />
+          <Header />
+          <main className="flex-1 flex flex-col">
+            {children}
+          </main>
+          <MobileTabBar />
+        </AppDialogProvider>
       </body>
     </html>
   );

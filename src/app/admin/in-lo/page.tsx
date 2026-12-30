@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Printer, ArrowLeft, Eye, EyeOff, Check, PenLine } from "lucide-react";
 import { WarrantySheet } from "@/components/WarrantySheet";
 import { MarkPrintedModal } from "@/components/MarkPrintedModal";
+import { useAppDialog } from "@/components/AppDialogProvider";
 import { DEFAULT_PROFILES, type TemplateProfile, type TicketLike } from "@/lib/print-template";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings";
 
@@ -16,6 +17,7 @@ interface Ticket extends TicketLike {
 }
 
 export default function InLoPage() {
+  const { notify } = useAppDialog();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [profiles, setProfiles] = useState<TemplateProfile[]>(DEFAULT_PROFILES);
   const [profileKey, setProfileKey] = useState("nua_tren");
@@ -62,7 +64,7 @@ export default function InLoPage() {
 
   function openMarkModal() {
     if (unprintedTickets.length === 0) {
-      alert("Tất cả phiếu đã ở trạng thái đã in.");
+      notify("Tất cả phiếu trong lô này đã ở trạng thái đã in.", "info");
       return;
     }
     setShowMarkModal(true);
@@ -91,8 +93,12 @@ export default function InLoPage() {
     setTickets((prev) => prev.map((t) => ({ ...t, trang_thai: "da_in" })));
     setShowMarkModal(false);
     if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
-      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
-      alert(`Đã đánh dấu Đã in ${unprintedIds.length} phiếu, nhưng không gửi được Telegram cho:\n- ${names}`);
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n• ");
+      notify(`Đã đánh dấu Đã in ${unprintedIds.length} phiếu, nhưng không gửi được Telegram cho:\n• ${names}`, "warning");
+    } else if (data?.telegram?.sent > 0) {
+      notify(`Đã đánh dấu Đã in ${unprintedIds.length} phiếu và gửi Telegram (${data.telegram.sent}).`, "success");
+    } else {
+      notify(`Đã đánh dấu Đã in ${unprintedIds.length} phiếu.`, "success");
     }
   }
 
@@ -160,12 +166,18 @@ export default function InLoPage() {
           >
             <Printer className="h-4 w-4" /> In tất cả (Ctrl+P)
           </button>
-          <button
-            onClick={openMarkModal}
-            className="flex items-center gap-1.5 rounded bg-amber-500 px-4 py-2 text-sm font-semibold hover:bg-amber-600"
-          >
-            <Check className="h-4 w-4" /> Đã in tất cả
-          </button>
+          {unprintedTickets.length > 0 ? (
+            <button
+              onClick={openMarkModal}
+              className="flex items-center gap-1.5 rounded bg-amber-500 px-4 py-2 text-sm font-semibold hover:bg-amber-600"
+            >
+              <Check className="h-4 w-4" /> Đã in tất cả ({unprintedTickets.length})
+            </button>
+          ) : (
+            <span className="flex items-center gap-1.5 rounded bg-emerald-600/20 border border-emerald-500/40 px-3.5 py-2 text-sm font-semibold text-emerald-300">
+              <Check className="h-4 w-4" /> Tất cả đã in
+            </span>
+          )}
         </div>
       </div>
 

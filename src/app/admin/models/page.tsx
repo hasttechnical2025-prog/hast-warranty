@@ -5,8 +5,10 @@ import { Plus, Trash2, Edit2, FileSpreadsheet, Search, AlertTriangle } from "luc
 import { ImportModelsModal } from "@/components/ImportModelsModal";
 import { ModelFormModal, type Model } from "@/components/ModelFormModal";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
+import { useAppDialog } from "@/components/AppDialogProvider";
 
 export default function ManageModelsPage() {
+  const { confirm } = useAppDialog();
   const [models, setModels] = useState<Model[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
@@ -51,7 +53,13 @@ export default function ManageModelsPage() {
   };
 
   const handleDelete = async (id: number, name: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa Model "${name}" không?`)) return;
+    const ok = await confirm({
+      title: "Xóa model",
+      message: `Bạn có chắc chắn muốn xóa Model "${name}" không?`,
+      confirmText: "Xóa",
+      danger: true,
+    });
+    if (!ok) return;
     setErrorMsg("");
     try {
       const response = await fetch(`/api/models?id=${id}`, { method: "DELETE" });

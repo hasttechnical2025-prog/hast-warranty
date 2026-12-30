@@ -3,10 +3,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { DEFAULT_SETTINGS, type AppSettings, type BenefitItem } from "@/lib/settings";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
+import { useAppDialog } from "@/components/AppDialogProvider";
 import { benefitIcon, BENEFIT_ICON_MAP, BENEFIT_ICON_NAMES } from "@/lib/benefit-icons";
 import { Save, Upload, Trash2, Plus, X, Hash, AlertTriangle, PenLine } from "lucide-react";
 
 export default function CaiDatPage() {
+  const { confirm } = useAppDialog();
   const [s, setS] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -124,7 +126,12 @@ export default function CaiDatPage() {
       setSeqMsg("Lỗi: Nhập số nguyên dương.");
       return;
     }
-    if (!window.confirm(`Đặt số phiếu TIẾP THEO = #${n}? Thao tác này ảnh hưởng số phiếu mới tạo.`)) return;
+    const ok = await confirm({
+      title: "Đặt số phiếu tiếp theo",
+      message: `Đặt số phiếu TIẾP THEO = #${n}? Thao tác này ảnh hưởng số phiếu mới tạo.`,
+      confirmText: "Áp dụng",
+    });
+    if (!ok) return;
     setApplyingSeq(true);
     setSeqMsg("");
     try {

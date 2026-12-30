@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { UserPlus, Trash2, Edit2, X, Copy, QrCode, RefreshCw, ShieldCheck, Power, Send, Search } from "lucide-react";
 import { AdminSettingsTabs } from "@/components/AdminSettingsTabs";
+import { useAppDialog } from "@/components/AppDialogProvider";
 
 interface User {
   id: number;
@@ -26,6 +27,7 @@ interface RecentChat {
 const ROLE_LABEL: Record<string, string> = { guest: "Guest (đăng ký)", manager: "Manager", admin: "Admin" };
 
 export default function NguoiDungPage() {
+  const { confirm } = useAppDialog();
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
@@ -160,7 +162,13 @@ export default function NguoiDungPage() {
   }
 
   async function regenToken(u: User) {
-    if (!window.confirm("Tạo link mới sẽ vô hiệu link cũ của người này. Tiếp tục?")) return;
+    const ok = await confirm({
+      title: "Tạo link đăng nhập mới",
+      message: "Tạo link mới sẽ vô hiệu link cũ của người này. Tiếp tục?",
+      confirmText: "Tạo link mới",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch("/api/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -172,7 +180,13 @@ export default function NguoiDungPage() {
   }
 
   async function removeUser(u: User) {
-    if (!window.confirm(`Xoá người dùng "${u.full_name}"?`)) return;
+    const ok = await confirm({
+      title: "Xóa người dùng",
+      message: `Xoá người dùng "${u.full_name}"?`,
+      confirmText: "Xóa",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/users?id=${u.id}`, { method: "DELETE" });
     const data = await res.json();
     if (!res.ok) {

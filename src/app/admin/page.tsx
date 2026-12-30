@@ -7,6 +7,7 @@ import { Search, Printer, CheckCircle, Clock, Pencil, Hourglass, CheckCheck, XCi
 import { EditTicketModal } from "@/components/EditTicketModal";
 import { ImportTicketsModal } from "@/components/ImportTicketsModal";
 import { MarkPrintedModal } from "@/components/MarkPrintedModal";
+import { useAppDialog } from "@/components/AppDialogProvider";
 
 const PAGE_SIZE = 100;
 
@@ -31,6 +32,7 @@ interface Ticket {
 
 export default function AdminDashboardPage() {
   const router = useRouter();
+  const { notify, confirm } = useAppDialog();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<string>("cho_duyet");
@@ -63,11 +65,11 @@ export default function AdminDashboardPage() {
         const ids = data.map((d: any) => d.id).join(",");
         router.push(`/admin/in-lo?ids=${ids}`);
       } else {
-        alert("Không tìm thấy phiếu hợp lệ nào trong khoảng này.");
+        notify("Không tìm thấy phiếu hợp lệ nào trong khoảng này.", "warning");
         setLoading(false);
       }
     } catch {
-      alert("Lỗi truy vấn dữ liệu.");
+      notify("Lỗi truy vấn dữ liệu.", "error");
       setLoading(false);
     }
   };
@@ -87,7 +89,12 @@ export default function AdminDashboardPage() {
 
   const handleApproveSelected = async () => {
     if (selectedPendingIds.length === 0) return;
-    if (!window.confirm(`Duyệt và cấp số phiếu cho ${selectedPendingIds.length} yêu cầu đã chọn?`)) return;
+    const ok = await confirm({
+      title: "Duyệt hàng loạt",
+      message: `Duyệt và cấp số phiếu cho ${selectedPendingIds.length} yêu cầu đã chọn?`,
+      confirmText: "Duyệt & cấp số",
+    });
+    if (!ok) return;
     setLoading(true);
     try {
       const res = await fetch("/api/tickets/bulk", {
@@ -96,15 +103,16 @@ export default function AdminDashboardPage() {
         body: JSON.stringify({ ids: selectedPendingIds, trang_thai: "cho_in" }),
       });
       if (res.ok) {
+        notify(`Đã duyệt và cấp số cho ${selectedPendingIds.length} phiếu.`, "success");
         setSelectedIds([]);
         fetchTickets();
       } else {
         const d = await res.json().catch(() => ({}));
-        alert(d.error || "Duyệt hàng loạt thất bại.");
+        notify(d.error || "Duyệt hàng loạt thất bại.", "error");
         setLoading(false);
       }
     } catch {
-      alert("Không kết nối được server.");
+      notify("Không kết nối được server.", "error");
       setLoading(false);
     }
   };
@@ -144,12 +152,17 @@ export default function AdminDashboardPage() {
     if (!res.ok) {
       throw new Error(data.error || "Cập nhật thất bại.");
     }
+    const count = markModalTickets.length;
     setMarkModalTickets(null);
     setSelectedIds([]);
     fetchTickets();
     if (Array.isArray(data?.telegram?.failed) && data.telegram.failed.length > 0) {
-      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n- ");
-      alert(`Đã đánh dấu Đã in, nhưng không gửi được Telegram cho:\n- ${names}`);
+      const names = data.telegram.failed.map((f: any) => `${f.label} (${f.error})`).join("\n• ");
+      notify(`Đã đánh dấu Đã in, nhưng không gửi được Telegram cho:\n• ${names}`, "warning");
+    } else if (data?.telegram?.sent > 0) {
+      notify(`Đã đánh dấu Đã in ${count} phiếu và gửi Telegram (${data.telegram.sent}).`, "success");
+    } else {
+      notify(`Đã đánh dấu Đã in ${count} phiếu.`, "success");
     }
   };
 
@@ -210,12 +223,12 @@ export default function AdminDashboardPage() {
       });
       if (!res.ok) {
         const d = await res.json();
-        alert(d.error || "Cập nhật thất bại.");
+        notify(d.error || "Cập nhật thất bại.", "error");
       } else {
         fetchTickets();
       }
     } catch {
-      alert("Không kết nối được server.");
+      notify("Không kết nối được server.", "error");
     } finally {
       setBusyId(null);
     }
@@ -228,13 +241,14 @@ export default function AdminDashboardPage() {
       const res = await fetch(`/api/tickets/${id}`, { method: "DELETE" });
       if (!res.ok) {
         const d = await res.json();
-        alert(d.error || "Xoá thất bại.");
+        notify(d.error || "Xoá thất bại.", "error");
       } else {
+        notify("Đã xóa phiếu khỏi hệ thống.", "success");
         setSelectedIds((prev) => prev.filter((x) => x !== id));
         fetchTickets();
       }
     } catch {
-      alert("Không kết nối được server.");
+      notify("Không kết nối được server.", "error");
     } finally {
       setBusyId(null);
     }
@@ -304,9 +318,14 @@ export default function AdminDashboardPage() {
               <CheckCheck className={ic} />
             </button>
             <button
-              onClick={() => {
-                if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
-                  changeStatus(t.id, "huy");
+              onClick={async () => {
+                const ok = await confirm({
+                  title: "Từ chối yêu cầu",
+                  message: `Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`,
+                  confirmText: "Từ chối",
+                  danger: true,
+                });
+                if (ok) changeStatus(t.id, "huy");
               }}
               disabled={busyId === t.id}
               title="Từ chối"
@@ -339,9 +358,14 @@ export default function AdminDashboardPage() {
                   <CheckCircle className={ic} />
                 </button>
                 <button
-                  onClick={() => {
-                    if (window.confirm(`Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`))
-                      changeStatus(t.id, "huy");
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Hủy phiếu #${t.so_phieu}`,
+                      message: `Hủy phiếu #${t.so_phieu}? Phiếu sẽ chuyển sang "Đã hủy" và không còn trong Chờ in (vẫn lưu, số phiếu #${t.so_phieu} bị giữ).`,
+                      confirmText: "Hủy phiếu",
+                      danger: true,
+                    });
+                    if (ok) changeStatus(t.id, "huy");
                   }}
                   disabled={busyId === t.id}
                   title="Hủy phiếu (chuyển sang Đã hủy)"
@@ -356,9 +380,14 @@ export default function AdminDashboardPage() {
 
         {isAdmin && (
           <button
-            onClick={() => {
-              if (window.confirm(`XÓA HẲN phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"} khỏi hệ thống? Thao tác KHÔNG khôi phục được.`))
-                deleteTicket(t.id);
+            onClick={async () => {
+              const ok = await confirm({
+                title: "Xóa hẳn phiếu",
+                message: `XÓA HẲN phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"} khỏi hệ thống? Thao tác KHÔNG khôi phục được.`,
+                confirmText: "Xóa hẳn",
+                danger: true,
+              });
+              if (ok) deleteTicket(t.id);
             }}
             disabled={busyId === t.id}
             title="Xóa hẳn (không khôi phục)"
@@ -386,9 +415,14 @@ export default function AdminDashboardPage() {
           <CheckCheck className="h-5 w-5" />
         </button>
         <button
-          onClick={() => {
-            if (window.confirm(`Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`))
-              changeStatus(t.id, "huy");
+          onClick={async () => {
+            const ok = await confirm({
+              title: "Từ chối yêu cầu",
+              message: `Từ chối phiếu ${t.so_phieu != null ? `#${t.so_phieu}` : "này"}? Phiếu chưa được cấp số nên sẽ không chiếm số phiếu.`,
+              confirmText: "Từ chối",
+              danger: true,
+            });
+            if (ok) changeStatus(t.id, "huy");
           }}
           disabled={busyId === t.id}
           title="Từ chối"
