@@ -47,17 +47,32 @@ function FieldText({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.fontSize = targetPt + "pt";
-    // Chỉ thu nhỏ khi có giới hạn bề rộng và nội dung tràn
-    if (def.w) {
-      let s = targetPt;
-      let guard = 0;
-      while (el.scrollWidth > el.clientWidth + 0.5 && s > 6 && guard < 60) {
-        s -= 0.5;
-        el.style.fontSize = s + "pt";
-        guard++;
+    let cancelled = false;
+
+    const fit = () => {
+      if (cancelled || !ref.current) return;
+      const node = ref.current;
+      node.style.fontSize = targetPt + "pt";
+      // Chỉ thu nhỏ khi có giới hạn bề rộng và nội dung tràn
+      if (def.w) {
+        let s = targetPt;
+        let guard = 0;
+        while (node.scrollWidth > node.clientWidth + 0.5 && s > 6 && guard < 60) {
+          s -= 0.5;
+          node.style.fontSize = s + "pt";
+          guard++;
+        }
       }
+    };
+
+    fit();
+    // Chạy lại sau khi font Be Vietnam Pro tải xong để đo bề rộng chính xác
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(fit).catch(() => {});
     }
+    return () => {
+      cancelled = true;
+    };
   }, [content, targetPt, def.w]);
 
   const showPlaceholder = editable && !content;
@@ -71,6 +86,12 @@ function FieldText({
         textAlign: def.align || "left",
         fontWeight: def.bold ? 700 : 400,
         lineHeight: 1.1,
+        // Mở rộng vùng padding trên/dưới kèm margin âm bù lại: giữ nguyên 100% vị trí
+        // toạ độ đã căn phôi nhưng không bị overflow:hidden cắt cụt dấu tiếng Việt IN HOA (Â, Ố, Ồ, Ể, Ộ...).
+        paddingTop: "0.45em",
+        marginTop: "-0.45em",
+        paddingBottom: "0.25em",
+        marginBottom: "-0.25em",
         whiteSpace: "nowrap",
         overflow: "hidden",
         letterSpacing: def.mono ? "0.5px" : undefined,
